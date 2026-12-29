@@ -54,11 +54,11 @@ const all = () => Object.values(byId), today = () => days[day].s;
 const curIdx = () => today().findIndex(s => !s.done), cur = () => today()[curIdx()], step = k => today().find(s => s.k === k);
 const upd = (patch, d = day) => Store.update("day" + d, patch);
 // 사진: [위키미디어 파일, 찍은 사람, 라이선스]. 못 불러오면 그림 아이콘이 그대로 보인다.
-const imgUrl = (im, w) => `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(im[0])}?width=${w}`;
-const pic = src => `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">`;
+const imgUrl = (im, w) => { const f = encodeURIComponent(im[0].replace(/ /g, "_")).replace(/'/g, "%27"); return `https://upload.wikimedia.org/wikipedia/commons/thumb/${im[3]}/${f}/${w}px-${f}`; };
+const pic = src => `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`;
 const imOf = p => p.im || itemsAt(p.id).find(x => x.im)?.im;
 const badge = (cat, im) => `<span class="badge">${ic(cat)}${im ? pic(imgUrl(im, 250)) : ""}</span>`;
-const photo = (im, food) => im ? `<figure class="ph">${pic(imgUrl(im, 960))}<figcaption>${food ? "파는 가게 사진이 아니라 예시예요. " : ""}<a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(im[0].replace(/ /g, "_"))}" target="_blank" rel="noopener">사진 ${esc(im[1])}, ${esc(im[2])}</a></figcaption></figure>` : "";
+const photo = (im, food) => im ? `<figure class="ph">${pic(imgUrl(im, 500))}<figcaption>${food ? "파는 가게 사진이 아니라 예시예요. " : ""}<a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(im[0].replace(/ /g, "_"))}" target="_blank" rel="noopener">사진 ${esc(im[1])}, ${esc(im[2])}</a></figcaption></figure>` : "";
 const ytId = u => (/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/)([\w-]{11})/.exec(u) || [])[1];
 const patchP = o => Store.update("places", o), who = () => Store.who || "나";
 // ♥ 가고 싶어요: W["p_가게" 또는 "i_할것"] = {이름: true}. pre는 미리 붙여둔 것.
