@@ -13,7 +13,7 @@ const IC = {
   near: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 1.500V5M12 19v3.500M1.500 12H5M19 12h3.500"/>',
   all: '<path d="M12 20S3.500 14.700 3.500 8.900A4.600 4.600 0 0 1 12 6.400a4.600 4.600 0 0 1 8.500 2.500C20.500 14.700 12 20 12 20z"/>',
   home: '<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-6h4v6"/>',
-  check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>', plus: '<path d="M12 5v14M5 12h14"/>',
 };
 const ic = n => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
 
@@ -31,7 +31,7 @@ function dist(a, b) { const r = Math.PI / 180, h = Math.sin((b[0] - a[0]) * r / 
 const fmt = m => m < 1000 ? Math.max(10, Math.round(m / 10) * 10) + "m" : (m / 1000).toFixed(1) + "km";
 
 /* ---------- 데이터 ---------- */
-let HOME = null, focusId = "", byId = {}, items = {}, W = {}, C = {}, links = {}, days = [], day = 0;
+let HOME = null, focusId = "", byId = {}, items = {}, W = {}, C = {}, links = {}, days = [], nd = [], names = {}, planNew = false, day = 0;
 try { day = +localStorage.getItem("ourtrip-day") || 0; } catch {}
 function setData(docs) {
   byId = {};
@@ -45,8 +45,12 @@ function setData(docs) {
   days = [];
   for (let i = 0; docs["day" + i]; i++) {
     const d = docs["day" + i];
-    days.push({ title: d.title, base: d.base, s: Object.entries(d.s || {}).filter(([, s]) => s && byId[s.p]).map(([k, s]) => ({ k, ...s })).sort((a, b) => a.o - b.o || (a.k < b.k ? -1 : 1)) });
+    days.push({ title: d.title, bt: d.bt, base: d.base, s: Object.entries(d.s || {}).filter(([, s]) => s && byId[s.p]).map(([k, s]) => ({ k, ...s })).sort((a, b) => a.o - b.o || (a.k < b.k ? -1 : 1)) });
   }
+  // 새로 짜는 일정은 places 문서의 n(칸)과 nt(이날 이름)에 따로 둔다. 지금 일정은 건드리지 않는다.
+  nd = days.map(() => []); names = docs.places.nt || {};
+  for (const [k, x] of Object.entries(docs.places.n || {})) if (x && nd[x.d] && byId[x.p]) nd[x.d].push({ k, ...x });
+  nd.forEach(a => a.sort((a, b) => a.o - b.o || (a.k < b.k ? -1 : 1)));
   if (!days[day]) day = 0;
   draw(); reopen(); if (!setData.once) { setData.once = true; fitDay(); }
 }
@@ -143,6 +147,12 @@ function drawMap() {
   if (cut > 0) L.polyline(pts.slice(0, cut + 1), { color: "#9aa3a9", weight: 4, opacity: .6 }).addTo(layer);
   if (cut < pts.length - 1) L.polyline(pts.slice(cut), { color: MAIN, weight: 4, opacity: .65, dashArray: "1 9", lineCap: "round" }).addTo(layer);
   if (HOME) L.marker(HOME.w, { icon: pin(ic("home"), "home", 34), zIndexOffset: 1500, title: "숙소", alt: "숙소" }).addTo(layer).on("click", openHome);
+  if (focusId === NEW) {
+    layer.eachLayer(l => l instanceof L.Polyline && layer.removeLayer(l));
+    if (nd[day].length > 1) L.polyline(nd[day].map(x => byId[x.p].w), { color: MAIN, weight: 4, opacity: .65, dashArray: "1 9", lineCap: "round" }).addTo(layer);
+    nd[day].forEach((x, i) => { const p = byId[x.p]; L.marker(p.w, { icon: pin(i + 1, p.cat, 30), zIndexOffset: 3000 - i, title: p.ko, alt: `${i + 1}번 ${p.ko}` }).addTo(layer).on("click", () => openPlace(p.id)).bindTooltip(esc(p.ko), { permanent: true, direction: "bottom", offset: [0, 13], className: "lbl" }); });
+    return;
+  }
   const F = focusPlaces();
   if (F) { layer.eachLayer(l => l instanceof L.Polyline && layer.removeLayer(l)); F.forEach(p => L.marker(p.w, { icon: pin(ic(p.cat), "f " + p.cat, 38), zIndexOffset: 3000, title: p.ko, alt: p.ko }).addTo(layer).on("click", () => openPlace(p.id)).bindTooltip(esc(p.ko), { permanent: true, direction: "bottom", offset: [0, 17], className: "lbl" })); return; }
   for (const p of all()) {
@@ -159,7 +169,8 @@ function drawMap() {
 // 링크 하나가 말하는 곳만 지도에 보여준다.
 const linkPlaces = l => { const a = (l.ps || []).filter(p => byId[p]); return [...new Set(a.length ? a : (l.is || []).flatMap(x => items[x]?.ps || []))].map(p => byId[p]); };
 const focusPlaces = () => links[focusId] ? linkPlaces(links[focusId]) : null;
-function showLink(id) { focusId = id; follow = false; $("#locate").classList.remove("on"); closeSheet(); go("map"); const b = focusPlaces().map(p => p.w); if (b.length) map.fitBounds(b, { paddingTopLeft: [50, 90], paddingBottomRight: [50, 130], maxZoom: 16 }); }
+const NEW = "~new";
+function showLink(id) { focusId = id; follow = false; $("#locate").classList.remove("on"); closeSheet(); go("map"); const b = (id === NEW ? nd[day].map(x => byId[x.p]) : focusPlaces()).map(p => p.w); if (b.length) map.fitBounds(b, { paddingTopLeft: [50, 90], paddingBottomRight: [50, 130], maxZoom: 16 }); }
 function openHome() {
   const h = HOME;
   sheet(`<div class="hero home"><span class="badge">${ic("home")}</span><div><small>우리 숙소</small><h2>${esc(h.ko)}</h2><div class="zh" lang="zh">${esc(h.zh)}</div></div></div>
@@ -171,8 +182,9 @@ function fitDay() { const b = today().filter(s => !s.done).map(s => byId[s.p].w)
 
 let nowOpen = false;
 function drawNow() {
+  if (focusId === NEW) { const e = $("#now"); e.className = ""; e.innerHTML = `<div class="nowtop"><span class="nt"><small>새로 짜는 일정</small><b>${day + 1}일차 · ${nd[day].length}곳</b></span></div><button class="x" data-unfocus aria-label="새 일정 보기 끝내기">${ic("x")}</button><div class="row"><button class="b" data-pmode="new">일정으로 돌아가기</button></div>`; return; }
   const l = links[focusId];
-  if (l) { const e = $("#now"), n = focusPlaces().length; e.className = ""; e.innerHTML = `<div class="nowtop"><span class="nt"><small>${esc(SITE(l.url))}에 나온 곳 ${n}</small><b>${esc(l.t || "저장한 링크")}</b></span></div><button class="x" data-unfocus aria-label="링크 보기 끝내기">${ic("x")}</button><div class="row"><a class="b" href="${esc(l.url)}" target="_blank" rel="noopener">원본 보기</a><button class="b" data-link="${esc(focusId)}">목록 보기</button></div>`; return; }
+  if (l) { const e = $("#now"), n = focusPlaces().length; e.className = ""; e.innerHTML = `<div class="nowtop"><span class="nt"><small>${esc(SITE(l.url))}에 나온 곳 ${n}</small><b>${esc(l.t || "저장한 링크")}</b></span></div><button class="x" data-unfocus aria-label="링크 보기 끝내기">${ic("x")}</button><div class="row"><a class="b" href="${esc(l.url)}" target="_blank" rel="noopener">원본 보기</a><button class="b" data-linfo="${esc(focusId)}">자세히</button></div>`; return; }
   const s = cur(), e = $("#now"), x = `<button class="x" data-now="0" aria-label="닫기">${ic("x")}</button>`;
   if (!nowOpen) { e.className = "pill"; e.innerHTML = `<button class="b" data-now="1">${s ? "다음 갈 곳" : `${day + 1}일차 끝`}</button>`; return; }
   if (!s) { e.className = ""; e.innerHTML = `<div class="fin">${ic("all")}<div><h2>${day + 1}일차 끝!</h2><p>오늘도 많이 걸었어요. 푹 쉬어요.</p></div></div>${x}`; return; }
@@ -185,9 +197,62 @@ function drawNow() {
 /* ---------- 목록 ---------- */
 const cntText = p => { const n = itemsAt(p.id).length; return n ? ` · ${VERB[p.cat][0]} ${n}` : ""; };
 const card = (p, right = "") => `<li class="card ${p.cat}"><button class="go" data-open="${esc(p.id)}">${badge(p.cat, imOf(p))}<span class="tx"><b>${esc(p.ko)}</b><span>${esc(p.what)}</span><i>${esc(p.sub || CATS[p.cat])}${cntText(p)}${p.by ? " · " + esc(p.by) + " 추가" : ""}</i></span></button>${right}</li>`;
+const planSeg = () => `<div class="seg" role="group" aria-label="일정 고르기"><button data-pmode="now" aria-pressed="${!planNew}">지금 일정</button><button data-pmode="new" aria-pressed="${planNew}">새로 짜기</button></div>`;
+let pickCat = "love", pickQ = "";
+const PH0 = "이날 이름 (예: 난징동루 구경)";
+function newList() {
+  const L = nd[day], sum = L.reduce((n, x, i) => i ? n + dist(byId[L[i - 1].p].w, byId[x.p].w) : 0, 0);
+  if (!L.length) return `<p class="empty">아직 비어 있어요. 아래에서 가고 싶은 곳을 골라 넣으세요.</p>${days[day].s.length ? `<div class="row"><button class="b" data-ncopy>지금 ${day + 1}일차 가져와서 고치기</button></div>` : ""}`;
+  return `<ol class="line">` + L.map((x, i) => {
+    const p = byId[x.p], q = L[i + 1] && byId[L[i + 1].p], d = q && dist(p.w, q.w);
+    return `<li class="${p.cat}"><button class="time tb" data-nedit="${esc(x.k)}" aria-label="${esc(p.ko)} 시간 정하기">${esc(x.t || "시간")}</button><div class="dot">${i + 1}</div><div class="card"><button class="go" data-nedit="${esc(x.k)}"><span class="tx"><b>${esc(p.ko)}</b><span>${esc(p.what)}</span></span></button><span class="ud"><button data-nmv="-1" data-k="${esc(x.k)}" aria-label="${esc(p.ko)} 위로" ${i ? "" : "disabled"}>${ic("up")}</button><button data-nmv="1" data-k="${esc(x.k)}" aria-label="${esc(p.ko)} 아래로" ${q ? "" : "disabled"}>${ic("down")}</button></span></div>${d > 30 ? `<div class="leg">직선 ${fmt(d)}</div>` : ""}</li>`;
+  }).join("") + `</ol><p class="hint sum">${L.length}곳${sum > 30 ? ` · 직선으로 모두 ${fmt(sum)}` : ""}</p><div class="row"><button class="b" data-newmap>${ic("map")}지도에서 보기</button><button class="b p" data-apply>이 일정으로 쓰기</button></div>`;
+}
+// 넣을 곳 고르기. 마지막에 넣은 곳(없으면 숙소)에서 가까운 순서.
+function newPicks() {
+  const inLink = new Set(Object.values(links).flatMap(l => l ? linkPlaces(l).map(p => p.id) : [])), last = nd[day].at(-1), from = last ? byId[last.p].w : HOME?.w, q = pickQ.trim().toLowerCase(), where = {};
+  nd.forEach((a, i) => a.forEach(x => where[x.p] ??= i));
+  const L = all().filter(p => (q || !pickCat || (pickCat === "love" ? loved("p_" + p.id) || itemsAt(p.id).some(x => loved("i_" + x.id)) : pickCat === "link" ? inLink.has(p.id) : p.cat === pickCat)) && (!q || [p.ko, p.zh, p.sub, p.what, ...itemsAt(p.id).map(x => x.ko)].join(" ").toLowerCase().includes(q)))
+    .map(p => [from ? dist(from, p.w) : 0, p]).sort((a, b) => (a[1].id in where) - (b[1].id in where) || a[0] - b[0]);
+  return L.map(([d, p]) => card(p, p.id in where ? `<div class="dist day">${where[p.id] + 1}일차</div>` : `${from ? far(d) : ""}<button class="put" data-put="${esc(p.id)}" aria-label="${esc(p.ko)} ${day + 1}일차에 넣기">${ic("plus")}</button>`)).join("") || `<li class="none">찾는 곳이 없어요.</li>`;
+}
+function drawNew() {
+  const last = nd[day].at(-1);
+  $("#v-plan").innerHTML = planSeg() + `<div class="top nw"><h1>${day + 1}일차</h1><input id="nname" maxlength="16" value="${esc(names[day] || "")}" placeholder="${PH0}" aria-label="이날 이름"></div><div id="nlist">${newList()}</div>
+  <h2 class="sec pk">어디를 넣을까요?</h2><p class="hint" id="nfrom">${last ? esc(byId[last.p].ko) : "숙소"}에서 가까운 순서</p>
+  <input id="nq" type="search" placeholder="국수, 커피, 향수" aria-label="넣을 곳 검색" value="${esc(pickQ)}"><div class="chips"><button class="lv" data-pcat="love" aria-pressed="${pickCat === "love"}">${ic("all")}가고 싶은 곳</button><button data-pcat="link" aria-pressed="${pickCat === "link"}">링크에서 본 곳</button>${chips(pickCat, "pcat")}</div><ul class="cards" id="npick">${newPicks()}</ul>
+  <div class="row"><button class="b" data-add>${ic("plus")}목록에 없는 곳 추가</button></div>`;
+}
+const nUpd = o => patchP(Object.fromEntries(Object.entries(o).map(([k, v]) => ["n." + k, v])));
+const nAdd = (d, p, more = {}) => nUpd({ [uid()]: { d, p, t: "", o: (nd[d].at(-1)?.o ?? 0) + 10, ...(Store.who ? { by: Store.who } : {}), ...more } });
+const nFind = k => { for (let d = 0; d < nd.length; d++) { const i = nd[d].findIndex(x => x.k === k); if (i >= 0) return { d, i, x: nd[d][i] }; } };
+function openNew(k) {
+  const f = nFind(k); if (!f) return closeSheet(); const p = byId[f.x.p];
+  sheet(`<h2 class="st">${esc(p.ko)}</h2><label for="nt">시간</label><input id="nt" type="time" value="${esc(f.x.t)}" data-k="${esc(k)}"><p class="hint">시간을 정하면 그 순서에 맞게 옮겨져요. 비워 둬도 돼요.</p>
+  <h3 class="sec">다른 날로 옮기기</h3><div class="row dd">${days.map((_, i) => `<button class="b ${i === f.d ? "p" : ""}" data-nday="${i}" data-k="${esc(k)}" ${i === f.d ? "disabled" : ""}>${i + 1}일차</button>`).join("")}</div>
+  <div class="row"><button class="b" data-open="${esc(p.id)}">어떤 곳인지 보기</button><button class="b" data-nrm="${esc(k)}">빼기</button></div>`, p.cat);
+  openSheet = () => openNew(k);
+}
+function setTime(k, t) {
+  const f = nFind(k); if (!f || f.x.t === t) return; const o = { [k + ".t"]: t }, a = nd[f.d].filter(x => x.k !== k);
+  if (t) {
+    const lo = a.findLastIndex(x => x.t && x.t <= t), hi = a.findIndex(x => x.t && x.t > t); let to = f.i;
+    if (to <= lo) to = lo + 1; else if (hi >= 0 && to > hi) to = hi;
+    if (to !== f.i) o[k + ".o"] = !a[to] ? a[to - 1].o + 10 : to ? (a[to - 1].o + a[to].o) / 2 : a[0].o - 10;
+  }
+  nUpd(o);
+}
+// 채운 날만 지금 일정으로 옮긴다. 처음 일정(base)은 남겨서 되돌릴 수 있다.
+function applyNew(ds) {
+  for (const d of ds) {
+    const s = {}; nd[d].forEach((x, i) => s["n" + x.k] = { t: x.t || "", p: x.p, done: !!days[d].s.find(y => y.p === x.p)?.done, o: (i + 1) * 10, ...(x.by ? { by: x.by } : {}) });
+    upd({ s, title: names[d] || "우리가 짠 일정", bt: days[d].bt || days[d].title }, d);
+  }
+}
 function drawPlan() {
+  if (planNew) return drawNew();
   const c = curIdx(), t = today(), n = t.filter(s => s.done).length;
-  $("#v-plan").innerHTML = `<div class="top"><h1>${esc(days[day].title)}</h1><div class="bar" role="img" aria-label="${t.length}곳 중 ${n}곳 다녀옴"><i style="width:${t.length ? n / t.length * 100 : 0}%"></i></div><p>${t.length}곳 중 ${n}곳 다녀왔어요</p></div><ol class="line">` +
+  $("#v-plan").innerHTML = planSeg() + `<div class="top"><h1>${esc(days[day].title)}</h1><div class="bar" role="img" aria-label="${t.length}곳 중 ${n}곳 다녀옴"><i style="width:${t.length ? n / t.length * 100 : 0}%"></i></div><p>${t.length}곳 중 ${n}곳 다녀왔어요</p></div><ol class="line">` +
     t.map((s, i) => {
       const p = byId[s.p], q = t[i + 1] && byId[t[i + 1].p], d = q && dist(p.w, q.w);
       return `<li class="${p.cat} ${s.done ? "done" : ""} ${i === c ? "cur" : ""}"><div class="time">${esc(s.t || "추가")}</div><div class="dot">${s.done ? ic("check") : i + 1}</div><div class="card"><button class="go" data-open="${esc(p.id)}" data-k="${s.k}"><span class="tx">${i === c ? "<small>다음은 여기</small>" : ""}<b>${esc(p.ko)}</b><span>${esc(p.what)}</span>${itemsAt(p.id).filter(x => loved("i_" + x.id)).map(x => `<i class="want ${C[x.id] ? "ok" : ""}">${ic(C[x.id] ? "check" : "all")}${esc(x.ko)}</i>`).join("")}${s.by ? `<i>${esc(s.by)} 추가</i>` : ""}</span></button><button class="chk" data-done="${s.k}" aria-label="${esc(p.ko)} 다녀왔어요" aria-pressed="${!!s.done}">${ic("check")}</button></div>${d > 30 ? `<div class="leg">직선 ${fmt(d)}</div>` : ""}</li>`;
@@ -235,16 +300,18 @@ const TABS = [["map", "지도"], ["plan", "일정"], ["near", "이 근처"], ["a
 function draw() {
   if (!days.length || $("#app").hidden) return;
   const sc = $("#days").scrollLeft;
-  $("#days").innerHTML = days.map((d, i) => `<button data-day="${i}" ${i === day ? 'aria-current="true"' : ""}><b>${i + 1}일차</b><span>${esc(d.title)}</span></button>`).join(""); $("#days").scrollLeft = sc;
+  $("#days").innerHTML = days.map((d, i) => `<button data-day="${i}" ${i === day ? 'aria-current="true"' : ""}><b>${i + 1}일차</b><span>${esc(planNew && (view === "plan" || focusId === NEW) ? names[i] || (nd[i].length ? nd[i].length + "곳" : "비어 있음") : d.title)}</span></button>`).join(""); $("#days").scrollLeft = sc;
   $("#tabs").innerHTML = TABS.map(([k, t]) => `<button data-v="${k}" ${view === k ? 'aria-current="page"' : ""}>${ic(k)}<span>${t}</span></button>`).join("");
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== "v-" + view);
   if (view === "map") { $("#mapcats").innerHTML = chips(mapCat, "map"); map.invalidateSize(); drawMap(); drawNow(); return; }
   const v = $("#v-" + view), y = v.scrollTop, typing = document.activeElement?.id === "q" && mode !== "link", lurl = $("#lurl")?.value;
-  if (view === "plan") drawPlan(); if (view === "near") drawNear(); if (view === "all") typing ? v.querySelector(".cards").innerHTML = allItems() : drawAll();
+  const ae = document.activeElement?.id;
+  if (view === "plan" && planNew && (ae === "nq" || ae === "nname")) { $("#nlist").innerHTML = newList(); $("#npick").innerHTML = newPicks(); }
+  else if (view === "plan") drawPlan(); if (view === "near") drawNear(); if (view === "all") typing ? v.querySelector(".cards").innerHTML = allItems() : drawAll();
   if (lurl && $("#lurl")) $("#lurl").value = lurl;
   v.scrollTop = y;
 }
-function go(v, top = true) { view = v; draw(); if (top && v !== "map") $("#v-" + v).scrollTop = 0; if (v === "plan" && curIdx() > 1) $("#v-plan .cur")?.scrollIntoView({ block: "center" }); }
+function go(v, top = true) { view = v; draw(); if (top && v !== "map") $("#v-" + v).scrollTop = 0; if (v === "plan" && !planNew && curIdx() > 1) $("#v-plan .cur")?.scrollIntoView({ block: "center" }); }
 
 /* ---------- 창 ---------- */
 let back = null;
@@ -289,7 +356,7 @@ function openLink(id) {
   const l = links[id]; if (!l) return;
   const P = (l.ps || []).filter(p => byId[p]), X = (l.is || []).filter(x => items[x]);
   sheet(`<h2 class="st">${esc(l.t || SITE(l.url) + " 링크")}</h2><p class="hint">${l.st === "ok" ? esc(l.n || "") : l.st === "no" ? "내용을 읽지 못했어요. 채팅에 캡처를 올려 주세요." : "아직 정리 전이에요."}</p>
-  <div class="row">${linkPlaces(l).length ? `<button class="b p w" data-focus="${esc(id)}">${ic("map")}지도에서 ${linkPlaces(l).length}곳 한번에 보기</button>` : ""}<a class="b w" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(SITE(l.url))}에서 보기</a></div>
+  <div class="row"><a class="b w" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(SITE(l.url))}에서 보기</a></div>
   ${X.length ? `<h3 class="sec">나온 것</h3><div class="todo">${X.map(x => `<div><button class="go" data-item="${esc(x)}"><span class="tx"><b>${esc(items[x].ko)}</b></span></button></div>`).join("")}</div>` : ""}${P.length ? `<h3 class="sec">나온 가게</h3><div class="todo">${P.map(p => `<div><button class="go" data-open="${esc(p)}"><span class="tx"><b>${esc(byId[p].ko)}</b></span></button></div>`).join("")}</div>` : ""}
   <div class="mini"><button data-dellink="${esc(id)}">링크 지우기</button></div>`);
   openSheet = () => openLink(id);
@@ -311,7 +378,7 @@ function openSwap(k) {
   sheet(`<h2 class="st">뭐 먹을까요?</h2><p class="hint">${esc(p.ko)} 대신, ${mine ? "지금 내 위치" : "그 근처"}에서 가까운 순서예요.</p><ul class="cards">${L0.map(([d, q]) => card(q, `<div class="sw"><span>${fmt(d)}</span><button class="b p" data-pick="${esc(q.id)}" data-k="${k}">이걸로</button></div>`)).join("")}</ul>`);
 }
 function openIns(id) {
-  sheet(`<h2 class="st">${esc(byId[id].ko)}</h2><p class="hint">언제 갈까요?</p><div class="row"><button class="b p w" data-insday="${day}" data-id="${esc(id)}" data-next="1">지금 바로</button>${days.map((d, i) => `<button class="b h" data-insday="${i}" data-id="${esc(id)}">${i + 1}일차 마지막에</button>`).join("")}</div>`);
+  sheet(`<h2 class="st">${esc(byId[id].ko)}</h2><p class="hint">언제 갈까요?</p><div class="row"><button class="b p w" data-insday="${day}" data-id="${esc(id)}" data-next="1">지금 바로</button>${days.map((d, i) => `<button class="b h" data-insday="${i}" data-id="${esc(id)}">${i + 1}일차 마지막에</button>`).join("")}</div><h3 class="sec">새로 짜는 일정에 넣기</h3><div class="row dd">${days.map((_, i) => `<button class="b" data-put="${esc(id)}" data-d="${i}">${i + 1}일차</button>`).join("")}</div>`);
 }
 function openAdd(f = {}) {
   const v = k => esc(f[k] || "");
@@ -371,7 +438,18 @@ document.addEventListener("click", ev => {
   else if ("showx" in D) $("#show").hidden = true;
   else if (D.show) openShow(D.show);
   else if (D.day) { day = +D.day; focusId = ""; try { localStorage.setItem("ourtrip-day", day); } catch {} nearFrom = ""; follow = false; $("#locate").classList.remove("on"); go(view); if (view === "map") fitDay(); }
-  else if (D.v) go(D.v);
+  else if (D.v) { if (focusId === NEW) focusId = ""; go(D.v); }
+  else if (D.pmode) { planNew = D.pmode === "new"; if (focusId === NEW) focusId = ""; go("plan"); }
+  else if ("pcat" in D) { pickCat = D.pcat; pickQ = ""; draw(); }
+  else if (D.put) { const d = D.d ? +D.d : day; if (D.d) closeSheet(); nAdd(d, D.put); toast(`${d + 1}일차에 넣었어요: ${byId[D.put].ko}`); }
+  else if (D.nedit) openNew(D.nedit);
+  else if (D.nmv) { const f = nFind(D.k), y = f && nd[f.d][f.i + +D.nmv]; if (y) nUpd({ [D.k + ".o"]: y.o, [y.k + ".o"]: f.x.o }); }
+  else if (D.nday) { const d = +D.nday; closeSheet(); nUpd({ [D.k + ".d"]: d, [D.k + ".o"]: (nd[d].at(-1)?.o ?? 0) + 10 }); toast(`${d + 1}일차로 옮겼어요`); }
+  else if (D.nrm) { closeSheet(); nUpd({ [D.nrm]: DEL }); toast("뺐어요"); }
+  else if ("ncopy" in D) nUpd(Object.fromEntries(today().map((x, i) => [uid() + i, { d: day, p: x.p, t: x.t || "", o: (i + 1) * 10 }])));
+  else if ("newmap" in D) showLink(NEW);
+  else if ("apply" in D) { const n = nd.filter(a => a.length).length; sheet(`<h2 class="st">지금 일정을 바꿀까요?</h2><p class="hint">${Store.cloud ? "둘 다 폰에서 같이 바뀌어요. " : ""}나중에 지금 일정에서 '처음 일정으로'를 누르면 원래 일정으로 돌아와요.</p><div class="row"><button class="b p w" data-apply2="${day}">${day + 1}일차만 바꾸기</button>${n > 1 ? `<button class="b w" data-apply2="all">채운 ${n}일 모두 바꾸기</button>` : ""}<button class="b w" data-close>아직 안 바꿀래요</button></div>`); }
+  else if (D.apply2) { closeSheet(); applyNew(D.apply2 === "all" ? nd.flatMap((a, i) => a.length ? [i] : []) : [+D.apply2]); planNew = false; go("plan"); toast("지금 일정을 바꿨어요"); }
   else if (b.id === "locate") gps();
   else if ("gps" in D) { nearFrom = ""; gps(); }
   else if ("frome" in D) { nearFrom = ""; draw(); }
@@ -383,13 +461,13 @@ document.addEventListener("click", ev => {
   else if (D.tick) { patchP({ ["c." + D.tick]: C[D.tick] ? DEL : { by: Store.who || "" } }); }
   else if (D.item) openItem(D.item);
   else if (D.showi) openShow(D.showi);
-  else if (D.link) openLink(D.link);
+  else if (D.link) links[D.link] && linkPlaces(links[D.link]).length ? showLink(D.link) : openLink(D.link);
+  else if (D.linfo) openLink(D.linfo);
   else if (D.mode) { mode = D.mode; go("all"); }
   else if ("only" in D) { onlyLove = !onlyLove; draw(); }
   else if ("addlink" in D) { const v = $("#lurl"); const t = v.value; v.value = ""; addLink(t); }
   else if (D.delitem) { closeSheet(); patchP({ ["i." + D.delitem]: DEL }); }
   else if (D.dellink) { closeSheet(); patchP({ ["l." + D.dellink]: DEL }); }
-  else if (D.focus) showLink(D.focus);
   else if ("unfocus" in D) { focusId = ""; draw(); fitDay(); }
   else if ("nearhome" in D) { closeSheet(); nearFrom = "hotel"; nearCat = ""; go("near"); }
   else if (D.open) openPlace(D.open, D.k);
@@ -405,18 +483,21 @@ document.addEventListener("click", ev => {
   else if (D.nearof) { const p = byId[D.nearof]; closeSheet(); if (today().some(s => s.p === p.id)) { nearFrom = p.id; nearCat = ""; go("near"); } else sheet(`<h2 class="st">${esc(p.ko)} 근처</h2><ul class="cards">${nearList(p.w, "", p.id, 15).map(([d, q]) => card(q, far(d))).join("")}</ul>`); }
   else if (D.mv) { const a = today(), i = a.findIndex(s => s.k === D.k), j = i + +D.mv; if (a[j]) { const x = a[i], y = a[j]; upd({ [`s.${x.k}.o`]: y.o, [`s.${y.k}.o`]: x.o }); openPlace(x.p, x.k); } else toast("더 옮길 수 없어요"); }
   else if (D.rm) { closeSheet(); upd({ ["s." + D.rm]: DEL }); toast("일정에서 뺐어요"); }
-  else if (D.del) { closeSheet(); days.forEach((d, i) => { const o = {}; d.s.forEach(s => { if (s.p === D.del) o["s." + s.k] = DEL; }); if (Object.keys(o).length) upd(o, i); }); Store.update("places", { ["p." + D.del]: DEL }); }
+  else if (D.del) { closeSheet(); days.forEach((d, i) => { const o = {}; d.s.forEach(s => { if (s.p === D.del) o["s." + s.k] = DEL; }); if (Object.keys(o).length) upd(o, i); }); Store.update("places", { ["p." + D.del]: DEL, ...Object.fromEntries(nd.flat().filter(x => x.p === D.del).map(x => ["n." + x.k, DEL])) }); }
   else if ("add" in D) openAdd();
   else if ("pickno" in D || "pickok" in D) { const c = map.getCenter(); $("#pick").hidden = true; $("#v-map").classList.remove("picking"); const f = draft; if ("pickok" in D) { f.pt = [c.lat, c.lng]; savePlace(f, f.pt); } else openAdd(f); }
   else if ("reset" in D) sheet(`<h2 class="st">${day + 1}일차를 처음 일정으로 되돌릴까요?</h2><p class="hint">${Store.cloud ? "둘 다 폰에서 같이 바뀌어요. " : ""}바꾼 순서와 다녀온 표시가 사라져요.</p><div class="row"><button class="b" data-close>그냥 둘게요</button><button class="b p" data-reset2>되돌리기</button></div>`);
-  else if ("reset2" in D) { closeSheet(); upd({ s: days[day].base }); }
+  else if ("reset2" in D) { closeSheet(); upd({ s: days[day].base, ...(days[day].bt ? { title: days[day].bt } : {}) }); }
   else if ("enter" in D) { const v = $("#keyin").value; if (Store.readKey(v).k) { location.hash = v.split("#").pop().trim(); location.reload(); } else toast("받은 링크를 전부 붙여넣어 주세요"); }
 });
 document.addEventListener("change", e => {
+  if (e.target.id === "nname") patchP({ ["nt." + day]: e.target.value.trim() });
+  if (e.target.id === "nt") setTime(e.target.dataset.k, e.target.value);
   if (e.target.id === "from") { nearFrom = e.target.value; e.target.blur(); draw(); }
 });
 document.addEventListener("input", e => {
   if (e.target.id === "q") { allQ = e.target.value; $("#v-all .cards").innerHTML = allItems(); }
+  if (e.target.id === "nq") { pickQ = e.target.value; $("#npick").innerHTML = newPicks(); }
   if (e.target.id === "a1" && draft) draft.auto = false;
   if (e.target.id === "a0") { clearTimeout(applyShare.h); applyShare.h = setTimeout(() => $("#a0") && applyShare(), 350); }
 });
@@ -437,7 +518,7 @@ const KEYIN = `<input id="keyin" aria-label="받은 링크" autocomplete="off"><
 // 새 파일의 장소를 더한다. 직접 추가한 장소와 이미 손댄 날의 일정은 그대로 둔다.
 function merge(d) {
   const I = d.places.i || {}, n = Object.keys(d.places.p).filter(k => !byId[k] && k !== "hotel").length, sig = o => Object.keys(o).sort().map(k => [k, o[k].t, o[k].p, !!o[k].done, o[k].o].join()).join("|");
-  Store.update("places", Object.fromEntries(Object.entries(d.places.p).map(([k, p]) => ["p." + k, p]).concat(Object.entries(I).map(([k, x]) => ["i." + k, x]), Object.keys(items).filter(k => !I[k] && !items[k].mine).map(k => ["i." + k, DEL]), (d.hearts || []).filter(k => W[k]?.pre === undefined).map(k => [`w.${k}.pre`, true]), Object.entries(links).flatMap(([k, l]) => Object.entries((l && (d.links || {})[l.url]) || (d.links || {})[k] || {}).map(([f, v]) => [`l.${k}.${f}`, v])), [["rev", d.rev]])));
+  Store.update("places", Object.fromEntries(Object.entries(d.places.p).map(([k, p]) => ["p." + k, p]).concat(Object.entries(I).map(([k, x]) => ["i." + k, x]), Object.keys(items).filter(k => !I[k] && !items[k].mine).map(k => ["i." + k, DEL]), (d.hearts || []).filter(k => W[k]?.pre === undefined).map(k => [`w.${k}.pre`, true]), (d.unheart || []).filter(k => W[k]?.pre).map(k => [`w.${k}.pre`, false]), Object.entries(links).flatMap(([k, l]) => Object.entries((l && (d.links || {})[l.url]) || (d.links || {})[k] || {}).map(([f, v]) => [`l.${k}.${f}`, v])), [["rev", d.rev]])));
   d.days.forEach((x, i) => { const now = days[i]; if (!now) return; const s = Object.fromEntries(now.s.map(({ k, ...v }) => [k, v])); upd(sig(s) === sig(now.base) ? { base: x.base, s: x.s } : { base: x.base }, i); });
   toast(n ? `새 장소 ${n}곳이 들어왔어요` : "일정이 새로 바뀌었어요");
 }
