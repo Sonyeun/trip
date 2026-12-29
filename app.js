@@ -13,7 +13,7 @@ const IC = {
   near: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 1.500V5M12 19v3.500M1.500 12H5M19 12h3.500"/>',
   all: '<path d="M12 20S3.500 14.700 3.500 8.900A4.600 4.600 0 0 1 12 6.400a4.600 4.600 0 0 1 8.500 2.500C20.500 14.700 12 20 12 20z"/>',
   home: '<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-6h4v6"/>',
-  check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>', plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', link: '<path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>', find: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>', up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>', plus: '<path d="M12 5v14M5 12h14"/>',
 };
 const ic = n => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
 
@@ -136,7 +136,8 @@ function initMap() {
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
   layer = L.layerGroup().addTo(map);
   map.on("zoomend", () => days.length && drawMap());
-  map.on("dragstart", () => { follow = false; $("#locate").classList.remove("on"); });
+  map.on("click", () => { $("#mq").blur(); $("#mres").hidden = true; });
+  map.on("dragstart", () => { $("#mq").blur(); follow = false; $("#locate").classList.remove("on"); });
 }
 const pin = (html, cls, size) => L.divIcon({ className: "", html: `<div class="pin ${cls}">${html}</div>`, iconSize: [size, size] });
 const hp = id => loved("p_" + id) || itemsAt(id).some(x => loved("i_" + x.id)) ? `<span class="h">${ic("all")}</span>` : "";
@@ -154,9 +155,10 @@ function drawMap() {
     return;
   }
   const F = focusPlaces();
-  if (F) { layer.eachLayer(l => l instanceof L.Polyline && layer.removeLayer(l)); F.forEach(p => L.marker(p.w, { icon: pin(ic(p.cat), "f " + p.cat, 38), zIndexOffset: 3000, title: p.ko, alt: p.ko }).addTo(layer).on("click", () => openPlace(p.id)).bindTooltip(esc(p.ko), { permanent: true, direction: "bottom", offset: [0, 17], className: "lbl" })); return; }
+  if (F && F.length) { if (!focusId.startsWith("p:")) layer.eachLayer(l => l instanceof L.Polyline && layer.removeLayer(l)); if (focusId.startsWith("p:")) { L.marker(F[0].w, { icon: pin(ic(F[0].cat) + hp(F[0].id), "f " + F[0].cat, 38), zIndexOffset: 4000, title: F[0].ko, alt: F[0].ko }).addTo(layer).on("click", () => openPlace(F[0].id)).bindTooltip(esc(F[0].ko), { permanent: true, direction: "bottom", offset: [0, 17], className: "lbl on" }); }
+    else F.forEach(p => L.marker(p.w, { icon: pin(ic(p.cat), "f " + p.cat, 38), zIndexOffset: 3000, title: p.ko, alt: p.ko }).addTo(layer).on("click", () => openPlace(p.id)).bindTooltip(esc(p.ko), { permanent: true, direction: "bottom", offset: [0, 17], className: "lbl" })); if (!focusId.startsWith("p:")) return; }
   for (const p of all()) {
-    if (used.has(p.id) || (mapCat && p.cat !== mapCat)) continue;
+    if (used.has(p.id) || focusId === "p:" + p.id || (mapCat && p.cat !== mapCat)) continue;
     const big = z >= 15, m = L.marker(p.w, { icon: pin((big ? ic(p.cat) : "") + hp(p.id), `${big ? "m" : "s"} ${p.cat}`, big ? 26 : 13), title: p.ko, alt: p.ko }).addTo(layer).on("click", () => openPlace(p.id));
     if (z >= 17) m.bindTooltip(esc(p.ko), { permanent: true, direction: "bottom", offset: [0, 11], className: "lbl" });
   }
@@ -168,9 +170,30 @@ function drawMap() {
 }
 // 링크 하나가 말하는 곳만 지도에 보여준다.
 const linkPlaces = l => { const a = (l.ps || []).filter(p => byId[p]); return [...new Set(a.length ? a : (l.is || []).flatMap(x => items[x]?.ps || []))].map(p => byId[p]); };
-const focusPlaces = () => links[focusId] ? linkPlaces(links[focusId]) : null;
+// 지도에서 골라 보기: 링크 id, "p:가게", "i:할 것", "q:검색어", 새 일정(~new)
+const linksOf = pid => Object.entries(links).filter(([, l]) => l && okUrl(l.url) && linkPlaces(l).some(p => p.id === pid));
+const pHit = q => { const n = p => p.ko.toLowerCase().startsWith(q) ? 0 : p.ko.toLowerCase().includes(q) ? 1 : 2; return all().filter(p => [p.ko, p.zh, p.sub, p.what, p.order, CATS[p.cat], ...itemsAt(p.id).map(x => x.ko + " " + (x.zh || "")), ...linksOf(p.id).map(([, l]) => l.t || "")].join(" ").toLowerCase().includes(q)).sort((a, b) => n(a) - n(b) || a.ko.localeCompare(b.ko, "ko")); };
+function focusPlaces() {
+  const v = focusId.slice(2);
+  if (focusId.startsWith("p:")) return byId[v] ? [byId[v]] : null;
+  if (focusId.startsWith("i:")) return items[v] ? items[v].ps.map(p => byId[p]) : null;
+  if (focusId.startsWith("q:")) return pHit(v);
+  return links[focusId] ? linkPlaces(links[focusId]) : null;
+}
+function drawFind() {
+  const q = $("#mq").value.trim().toLowerCase(), e = $("#mres"); if (!q) { e.hidden = true; e.innerHTML = ""; return; }
+  const P = pHit(q), I = Object.values(items).filter(x => [x.ko, x.zh, x.why].join(" ").toLowerCase().includes(q)), K = Object.entries(links).filter(([, l]) => l && okUrl(l.url) && (l.t || "").toLowerCase().includes(q));
+  const row = (at, cat, b, t, right = "") => `<li><button ${at} class="go ${cat}">${ic(cat || "link")}<span class="tx"><b>${esc(b)}</b><span>${esc(t)}</span></span>${right}</button></li>`;
+  e.innerHTML = (P.length > 1 ? `<li><button class="go every" data-showon="q:${esc(q)}">${ic("map")}<span class="tx"><b>찾은 ${P.length}곳 모두 지도에서 보기</b></span></button></li>` : "")
+    + (I.length ? `<li class="gh">먹을 것 · 살 것 · 볼 것</li>` + I.map(x => row(`data-showon="i:${esc(x.id)}"`, x.cat, x.ko, x.ps.length ? `${byId[x.ps[0]].ko}${x.ps.length > 1 ? ` 외 ${x.ps.length - 1}곳` : ""}` : "가게를 아직 못 정했어요")).join("") : "")
+    + (P.length ? `<li class="gh">가게</li>` + P.map(p => row(`data-showon="p:${esc(p.id)}"`, p.cat, p.ko, p.what, dayTag(planOf(p.id)))).join("") : "")
+    + (K.length ? `<li class="gh">링크</li>` + K.map(([id, l]) => row(`data-link="${esc(id)}"`, "", l.t, SITE(l.url))).join("") : "")
+    || `<li class="none">찾는 것이 없어요.</li>`;
+  e.hidden = false;
+}
+const endFind = () => { $("#mq").value = ""; $("#mq").blur(); drawFind(); };
 const NEW = "~new";
-function showLink(id) { focusId = id; follow = false; $("#locate").classList.remove("on"); closeSheet(); go("map"); const b = (id === NEW ? nd[day].map(x => byId[x.p]) : focusPlaces()).map(p => p.w); if (b.length) map.fitBounds(b, { paddingTopLeft: [50, 90], paddingBottomRight: [50, 130], maxZoom: 16 }); }
+function showLink(id) { focusId = id; follow = false; $("#locate").classList.remove("on"); closeSheet(); go("map"); const b = (id === NEW ? nd[day].map(x => byId[x.p]) : focusPlaces() || []).map(p => p.w); if (b.length) map.fitBounds(b, { paddingTopLeft: [50, 150], paddingBottomRight: [50, 170], maxZoom: 16 }); }
 function openHome() {
   const h = HOME;
   sheet(`<div class="hero home"><span class="badge">${ic("home")}</span><div><small>우리 숙소</small><h2>${esc(h.ko)}</h2><div class="zh" lang="zh">${esc(h.zh)}</div></div></div>
@@ -178,11 +201,17 @@ function openHome() {
   <div class="row">${amapBtn(h, "w")}<button class="b" data-show="hotel">중국어 크게 보기</button><button class="b" data-nearhome>이 근처 보기</button></div>`);
   openSheet = openHome;
 }
-function fitDay() { const b = today().filter(s => !s.done).map(s => byId[s.p].w); if (b.length) map.fitBounds(b, { paddingTopLeft: [40, 80], paddingBottomRight: [40, 90], maxZoom: 16 }); }
+function fitDay() { const b = today().filter(s => !s.done).map(s => byId[s.p].w); if (b.length) map.fitBounds(b, { paddingTopLeft: [40, 130], paddingBottomRight: [40, 90], maxZoom: 16 }); }
 
 let nowOpen = false;
 function drawNow() {
   if (focusId === NEW) { const e = $("#now"); e.className = ""; e.innerHTML = `<div class="nowtop"><span class="nt"><small>새로 짜는 일정</small><b>${day + 1}일차 · ${nd[day].length}곳</b></span></div><button class="x" data-unfocus aria-label="새 일정 보기 끝내기">${ic("x")}</button><div class="row"><button class="b" data-pmode="new">일정으로 돌아가기</button></div>`; return; }
+  const F = /^[piq]:/.test(focusId) && focusPlaces();
+  if (F) {
+    const e = $("#now"), v = focusId.slice(2), k = focusId[0], x = items[v], p = F[0]; e.className = k === "p" ? p.cat : "";
+    e.innerHTML = `<div class="nowtop">${k === "p" ? badge(p.cat, imOf(p)) : ""}<span class="nt"><small>${k === "p" ? esc(p.sub || CATS[p.cat]) : k === "i" ? `${VERB[x.cat][2]} ${F.length}` : `찾은 곳 ${F.length}`}</small><b>${esc(k === "p" ? p.ko : k === "i" ? x.ko : v)}</b>${k === "p" ? `<span>${esc(p.what)}</span>` : ""}</span></div><button class="x" data-unfocus aria-label="그만 보기">${ic("x")}</button>${k === "p" ? `<div class="row"><button class="b p" data-open="${esc(v)}">자세히</button><button class="b" data-ins="${esc(v)}">${ic("plus")}일정에 넣기</button></div>` : k === "i" ? `<div class="row"><button class="b" data-item="${esc(v)}">자세히</button></div>` : ""}`;
+    return;
+  }
   const l = links[focusId];
   if (l) { const e = $("#now"), n = focusPlaces().length; e.className = ""; e.innerHTML = `<div class="nowtop"><span class="nt"><small>${esc(SITE(l.url))}에 나온 곳 ${n}</small><b>${esc(l.t || "저장한 링크")}</b></span></div><button class="x" data-unfocus aria-label="링크 보기 끝내기">${ic("x")}</button><div class="row"><a class="b" href="${esc(l.url)}" target="_blank" rel="noopener">원본 보기</a><button class="b" data-linfo="${esc(focusId)}">자세히</button></div>`; return; }
   const s = cur(), e = $("#now"), x = `<button class="x" data-now="0" aria-label="닫기">${ic("x")}</button>`;
@@ -288,7 +317,7 @@ const okUrl = u => { try { return new URL(u).protocol === "https:"; } catch { re
 function linkCards() {
   return Object.entries(links).filter(([, l]) => l && okUrl(l.url)).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).map(([id, l]) => {
     const P = (l.ps || []).filter(p => byId[p]), X = (l.is || []).filter(x => items[x]), t = l.st === "ok" ? [P.length && `가게 ${P.length}`, X.length && `할 것 ${X.length}`].filter(Boolean).join(" · ") || "정리 끝" : l.st === "no" ? "못 읽음 · 캡처 필요" : "정리 전";
-    return `<li class="card lk"><button class="go" data-link="${esc(id)}"><span class="badge">${ic("all")}${ytId(l.url) ? pic(`https://i.ytimg.com/vi/${ytId(l.url)}/mqdefault.jpg`) : ""}</span><span class="tx"><b>${esc(l.t || SITE(l.url) + " 링크")}</b><span>${esc([SITE(l.url), l.by].filter(Boolean).join(" · "))}</span><span class="tag ${l.st === "ok" ? "" : "no"}">${t}</span></span></button></li>`;
+    return `<li class="card lk"><button class="go" data-link="${esc(id)}"><span class="badge">${ic("link")}${ytId(l.url) ? pic(`https://i.ytimg.com/vi/${ytId(l.url)}/mqdefault.jpg`) : ""}</span><span class="tx"><b>${esc(l.t || SITE(l.url) + " 링크")}</b><span>${esc([SITE(l.url), l.by].filter(Boolean).join(" · "))}</span><span class="tag ${l.st === "ok" ? "" : "no"}">${t}</span></span></button></li>`;
   }).join("") || `<li class="none">인스타나 유튜브에서 본 링크를 붙여넣으세요.</li>`;
 }
 function drawAll() {
@@ -318,12 +347,14 @@ let back = null;
 function sheet(html, cls = "") { openSheet = null; const s = $("#sheet"); if (s.hidden) back = document.activeElement; s.className = cls; s.innerHTML = `<button class="x" data-close aria-label="닫기">${ic("x")}</button>` + html; s.hidden = $("#shade").hidden = false; s.scrollTop = 0; s.querySelector(".x").focus({ preventScroll: true }); if (!history.state?.sheet) history.pushState({ sheet: 1 }, ""); }
 function closeSheet() { openSheet = null; $("#sheet").hidden = $("#shade").hidden = true; if (back?.isConnected) back.focus({ preventScroll: true }); }
 addEventListener("popstate", () => { if (!$("#show").hidden) $("#show").hidden = true; else closeSheet(); });
+const linkRow = (id, l) => `<div><a class="go" href="${esc(l.url)}" target="_blank" rel="noopener"><span class="tx"><b>${esc(l.t || SITE(l.url) + " 링크")}</b><span>${esc(SITE(l.url))}에서 보기</span></span></a><button class="b on" data-link="${esc(id)}">${ic("map")}지도</button></div>`;
 function openPlace(id, k) {
   const p = byId[id]; if (!p) return;
   const i = today().findIndex(s => k ? s.k === k : s.p === id), s = today()[i], d = (t, v) => v ? `<dt>${t}</dt><dd>${esc(v)}</dd>` : "";
   sheet(`<div class="hero"><span class="badge">${ic(p.cat)}</span><div><small>${s ? `${i + 1}번째 · ` : ""}${esc(p.sub || CATS[p.cat])}</small><h2>${esc(p.ko)}</h2>${p.zh ? `<div class="zh" lang="zh">${esc(p.zh)}</div>` : ""}</div></div>
   ${photo(imOf(p), !p.im && p.cat !== "see")}<p class="what">${esc(p.what)}</p>
   <button class="love" data-love="p_${esc(p.id)}" aria-pressed="${loved("p_" + p.id)}">${ic("all")}${loveText("p_" + p.id)}</button>
+  ${linksOf(p.id).length ? `<h3 class="sec">이 곳이 나온 링크</h3><div class="todo">${linksOf(p.id).map(([id, l]) => linkRow(id, l)).join("")}</div>` : ""}
   <h3 class="sec">여기서 ${VERB[p.cat][0]}</h3><div class="todo ${p.cat}">${itemsAt(p.id).map(x => `<div class="${C[x.id] ? "done" : ""}">${tick(x)}<button class="go" data-item="${esc(x.id)}"><span class="tx"><b>${esc(x.ko)}</b><span>${esc(x.price || x.zh || "")}</span></span></button>${heart("i_" + x.id)}</div>`).join("")}<form data-newitem="${esc(p.id)}"><input maxlength="40" required placeholder="${VERB[p.cat][0]} 직접 추가" aria-label="${VERB[p.cat][0]} 직접 추가"><button class="b">${ic("plus")}</button></form></div>
   ${p.order && !itemsAt(p.id).length ? `<div class="order"><small>${p.cat === "meal" || p.cat === "cafe" ? "이거 시켜요" : "이거 해요"}</small>${esc(p.order)}</div>` : ""}
   ${p.tip ? `<p class="tip">${esc(p.tip)}</p>` : ""}
@@ -341,14 +372,14 @@ let openSheet = null;
 function openItem(id) {
   const x = items[id]; if (!x) return;
   const from = me || byId[cur()?.p]?.w, S = x.ps.map(p => ({ p: byId[p], pl: planOf(p), m: from ? dist(from, byId[p].w) : 0 })).sort((a, b) => !!b.pl - !!a.pl || a.m - b.m), k = "i_" + id;
-  const L = Object.values(links).filter(l => l && okUrl(l.url) && (l.is || []).includes(id));
+  const L = Object.entries(links).filter(([, l]) => l && okUrl(l.url) && (l.is || []).includes(id));
   sheet(`<div class="hero"><span class="badge">${ic(x.cat)}</span><div><small>${VERB[x.cat][0]}</small><h2>${esc(x.ko)}</h2>${x.zh ? `<div class="zh" lang="zh">${esc(x.zh)}</div>` : ""}</div></div>
   ${photo(x.im, x.cat !== "see")}${x.why ? `<p class="what">${esc(x.why)}</p>` : ""}
   <button class="love" data-love="${k}" aria-pressed="${loved(k)}">${ic("all")}${loveText(k)}</button>
   <dl>${x.price ? `<dt>가격</dt><dd>${esc(x.price)}</dd>` : ""}${x.au ? `<dt>호주</dt><dd>${esc(x.au)}</dd>` : ""}<dt>출처</dt><dd>${(x.src || []).filter(okUrl).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">글 ${i + 1}</a>`).join(" · ") || (x.mine ? `${esc(x.by || "우리")} 직접 추가` : "확인 전")}</dd></dl>
   <h3 class="sec">${VERB[x.cat][2]}</h3><div class="todo ${x.cat}">${S.map(({ p, pl, m }) => `<div><button class="go" data-open="${esc(p.id)}"><span class="tx"><b>${esc(p.ko)}</b><span>${pl ? `${pl.d + 1}일차 ${esc(pl.t || "")}` : "일정에 없음"}</span></span></button>${from && m > 0 ? `<div class="dist">${fmt(m)}</div>` : ""}</div>`).join("") || `<p class="hint">아직 못 정했어요.</p>`}</div>
-  ${L.length ? `<div class="row">${L.map(l => `<a class="b w" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(SITE(l.url))} 원본 보러 가기</a>`).join("")}</div>` : ""}
-  <div class="row">${x.zh ? `<button class="b" data-showi="${esc(id)}">중국어 크게 보기</button>` : ""}<button class="b ok" data-tick="${esc(id)}">${ic("check")}${C[id] ? "표시 지우기" : VERB[x.cat][1]}</button></div>
+  ${L.length ? `<h3 class="sec">나온 링크</h3><div class="todo">${L.map(([i, l]) => linkRow(i, l)).join("")}</div>` : ""}
+  <div class="row">${S.length ? `<button class="b p w" data-showon="i:${esc(id)}">${ic("map")}지도에서 보기</button>` : ""}${x.zh ? `<button class="b" data-showi="${esc(id)}">중국어 크게 보기</button>` : ""}<button class="b ok" data-tick="${esc(id)}">${ic("check")}${C[id] ? "표시 지우기" : VERB[x.cat][1]}</button></div>
   ${x.mine ? `<div class="mini"><button data-delitem="${esc(id)}">목록에서 지우기</button></div>` : ""}`, x.cat);
   openSheet = () => openItem(id);
 }
@@ -461,8 +492,10 @@ document.addEventListener("click", ev => {
   else if (D.tick) { patchP({ ["c." + D.tick]: C[D.tick] ? DEL : { by: Store.who || "" } }); }
   else if (D.item) openItem(D.item);
   else if (D.showi) openShow(D.showi);
-  else if (D.link) links[D.link] && linkPlaces(links[D.link]).length ? showLink(D.link) : openLink(D.link);
+  else if (D.link) { endFind(); links[D.link] && linkPlaces(links[D.link]).length ? showLink(D.link) : openLink(D.link); }
   else if (D.linfo) openLink(D.linfo);
+  else if (D.showon) { endFind(); showLink(D.showon); }
+  else if ("mqx" in D) endFind();
   else if (D.mode) { mode = D.mode; go("all"); }
   else if ("only" in D) { onlyLove = !onlyLove; draw(); }
   else if ("addlink" in D) { const v = $("#lurl"); const t = v.value; v.value = ""; addLink(t); }
@@ -497,12 +530,14 @@ document.addEventListener("change", e => {
 });
 document.addEventListener("input", e => {
   if (e.target.id === "q") { allQ = e.target.value; $("#v-all .cards").innerHTML = allItems(); }
+  if (e.target.id === "mq") drawFind();
   if (e.target.id === "nq") { pickQ = e.target.value; $("#npick").innerHTML = newPicks(); }
   if (e.target.id === "a1" && draft) draft.auto = false;
   if (e.target.id === "a0") { clearTimeout(applyShare.h); applyShare.h = setTimeout(() => $("#a0") && applyShare(), 350); }
 });
 document.addEventListener("submit", e => {
   e.preventDefault();
+  if (e.target.id === "mfind") { const q = $("#mq").value.trim().toLowerCase(), P = q ? pHit(q) : []; if (P.length) { endFind(); showLink(P.length > 1 ? "q:" + q : "p:" + P[0].id); } return; }
   const np = e.target.dataset.newitem;
   if (np) { const inp = e.target.querySelector("input"), t = inp.value.trim(), id = uid(); inp.value = ""; if (t) { patchP({ ["i." + id]: { ko: t, cat: byId[np].cat, ps: [np], mine: true, by: Store.who || "" }, [`w.i_${id}.${who()}`]: true }); } return; }
   const f = readForm(); if (!f.ko) return;
@@ -534,6 +569,7 @@ function state(s) {
   setData.once = false; days = []; closeSheet();
   const [t, d, b] = GATE[s]; $("#gate").innerHTML = `${SKY}<div><h1>${t}</h1><p>${d}</p>${b}</div>`;
 }
+$("#mfind i").innerHTML = ic("find"); $("#mfind button").innerHTML = ic("x");
 $("#locate").innerHTML = ic("near") + "<span>내 위치</span>";
 const sharedIn = new URLSearchParams(location.search), sharedText = ["title", "text", "url"].map(k => sharedIn.get(k)).filter(Boolean).join("\n");
 if (sharedText) history.replaceState(null, "", location.pathname);
