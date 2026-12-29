@@ -49,7 +49,7 @@ function setData(docs) {
     if (CATS[p.cat]) byId[id] = { ...p, id, w: geo(p.lat, p.lng) };
   }
   items = {}; W = docs.places.w || {}; C = docs.places.c || {}; links = {};
-  for (const [id, x] of Object.entries(docs.places.i || {})) if (x && CATS[x.cat] && cityOf(x) === city) items[id] = { ...x, id, ps: (x.ps || []).filter(p => byId[p]) };
+  for (const [id, x] of Object.entries(docs.places.i || {})) if (x && CATS[x.cat] && cityOf(x) === city) items[id] = { ...x, id, im: x.im || (x.sh?.length ? { sh: shotsOf(x)[0][0] } : undefined), ps: (x.ps || []).filter(p => byId[p]) };
   for (const [id, l] of Object.entries(docs.places.l || {})) if (l && (l.city ? l.city === city : l.st !== "ok" || city === "sha")) links[id] = l;
   days = [];
   for (let i = 0; docs["day" + i]; i++) {
@@ -73,16 +73,22 @@ const all = () => Object.values(byId), today = () => days[day]?.s || [];
 const curIdx = () => today().findIndex(s => !s.done), cur = () => today()[curIdx()], step = k => today().find(s => s.k === k);
 const upd = (patch, d = day) => Store.update("day" + days[d].id, patch);
 // 사진: [위키미디어 파일, 찍은 사람, 라이선스]. 못 불러오면 그림 아이콘이 그대로 보인다.
-const imgUrl = (im, w) => { const f = encodeURIComponent(im[0].replace(/ /g, "_")).replace(/'/g, "%27"); return `https://upload.wikimedia.org/wikipedia/commons/thumb/${im[3]}/${f}/${w}px-${f}`; };
-const pic = src => `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`;
-const imOf = p => p.im || itemsAt(p.id).find(x => x.im)?.im;
+const imgUrl = (im, w) => { if (im.sh) return "sh:" + im.sh; const f = encodeURIComponent(im[0].replace(/ /g, "_")).replace(/'/g, "%27"); return `https://upload.wikimedia.org/wikipedia/commons/thumb/${im[3]}/${f}/${w}px-${f}`; };
+const pic = src => src.startsWith("sh:") ? `<img data-sh="${esc(src.slice(3))}" alt="" decoding="async">` : `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`;
+const shotsOf = o => (o.sh || []).map(s => s.split("|"));
+const shotFig = ([id, u]) => { const l = Object.values(links).find(l => l?.url === u); return `<figure class="ph sh"><button data-big="${esc(id)}" aria-label="사진 크게 보기">${pic("sh:" + id)}</button><figcaption><a href="${esc(okUrl(u) ? u : "")}" target="_blank" rel="noopener">인스타 · ${esc(l?.t || "글 보기")}</a></figcaption></figure>`; };
+// 화면에 가까워진 사진만 풀어서 보여준다.
+const shotIO = new IntersectionObserver(E => E.forEach(({ isIntersecting, target: e }) => { if (!isIntersecting) return; shotIO.unobserve(e); Store.shot(e.dataset.sh).then(u => e.src = u, () => e.remove()); }), { rootMargin: "300px" });
+new MutationObserver(() => document.querySelectorAll("img[data-sh]:not([data-on])").forEach(e => { e.dataset.on = 1; shotIO.observe(e); })).observe(document.documentElement, { childList: true, subtree: true });
+const imOf = p => p.im || (p.sh?.length && { sh: shotsOf(p)[0][0] }) || itemsAt(p.id).find(x => x.im)?.im;
 const igId = u => (/instagram\.com\/(?:[\w.]+\/)?(?:p|reel|reels|tv)\/([\w-]+)/.exec(u) || [])[1];
 // 카드 맨 위 사진과 영상. 사진 → 유튜브 → 인스타 순서로 옆으로 넘긴다. 영상은 눌러야 불러온다.
 function media(p, auto) {
   const im = imOf(p), F = [], L = linksOf(p.id).map(([, l]) => l), food = !p.im && p.cat !== "see";
-  if (im) F.push(`<figure class="ph">${pic(imgUrl(im, 500))}<figcaption>${food ? "예시 사진 · " : ""}<a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(im[0].replace(/ /g, "_"))}" target="_blank" rel="noopener">${esc(im[1])}, ${esc(im[2])}</a></figcaption></figure>`);
+  for (const s of shotsOf(p)) F.push(shotFig(s));
+  if (im && !im.sh && !(F.length && food)) F.push(`<figure class="ph">${pic(imgUrl(im, 500))}<figcaption>${food ? "예시 사진 · " : ""}<a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(im[0].replace(/ /g, "_"))}" target="_blank" rel="noopener">${esc(im[1])}, ${esc(im[2])}</a></figcaption></figure>`);
   for (const l of L) if (ytId(l.url)) F.push(`<figure class="ph yt"><button data-yt="${ytId(l.url)}" data-t="${+l.m?.[p.id]?.t || 0}" aria-label="${esc(l.t)} 영상 보기">${pic(`https://i.ytimg.com/vi/${ytId(l.url)}/hqdefault.jpg`)}<i>${ic("play")}</i></button><figcaption>유튜브 · ${esc(l.t)}</figcaption></figure>`);
-  for (const l of L) if (igId(l.url)) F.push(`<figure class="ph ig">${auto && !F.length ? igFrame(igId(l.url)) : `<button class="b" data-ig="${igId(l.url)}">${ic("play")}인스타 보기</button>`}<figcaption>인스타 · ${esc(l.t)}</figcaption></figure>`);
+  for (const l of L) if (igId(l.url) && !shotsOf(p).some(s => s[1] === l.url)) F.push(`<figure class="ph ig">${auto && !F.length ? igFrame(igId(l.url)) : `<button class="b" data-ig="${igId(l.url)}">${ic("play")}인스타 보기</button>`}<figcaption>인스타 · ${esc(l.t)}</figcaption></figure>`);
   return F.length ? `<div class="media ${F.length > 1 ? "many" : ""}">${F.join("")}</div>` : `<div class="media no"><span>${ic(p.cat)}아직 사진이 없어요</span></div>`;
 }
 const igFrame = id => `<iframe src="https://www.instagram.com/p/${id}/embed/" title="인스타 게시물" loading="lazy" allowfullscreen></iframe>`;
@@ -451,7 +457,7 @@ function openItem(id) {
   const from = me || byId[cur()?.p]?.w, S = x.ps.map(p => ({ p: byId[p], pl: planOf(p), m: from ? dist(from, byId[p].w) : 0 })).sort((a, b) => !!b.pl - !!a.pl || a.m - b.m), k = "i_" + id;
   const L = Object.entries(links).filter(([, l]) => l && okUrl(l.url) && (l.is || []).includes(id));
   sheet(`<div class="hero"><span class="badge">${ic(x.cat)}</span><div><small>${VERB[x.cat][0]}</small><h2>${esc(x.ko)}</h2>${x.zh ? `<div class="zh" lang="zh">${esc(x.zh)}</div>` : ""}</div></div>
-  ${photo(x.im, x.cat !== "see")}${x.why ? `<p class="what">${esc(x.why)}</p>` : ""}
+  ${x.sh?.length ? `<div class="media ${x.sh.length > 1 ? "many" : ""}">${shotsOf(x).map(shotFig).join("")}</div>` : photo(x.im, x.cat !== "see")}${x.why ? `<p class="what">${esc(x.why)}</p>` : ""}
   <button class="love" data-love="${k}" aria-pressed="${loved(k)}">${ic("all")}${loveText(k)}</button>
   <dl>${x.price ? `<dt>가격</dt><dd>${esc(x.price)}</dd>` : ""}${x.au ? `<dt>호주</dt><dd>${esc(x.au)}</dd>` : ""}<dt>출처</dt><dd>${(x.src || []).filter(okUrl).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">글 ${i + 1}</a>`).join(" · ") || (x.mine ? `${esc(x.by || "우리")} 직접 추가` : "확인 전")}</dd></dl>
   <h3 class="sec">${VERB[x.cat][2]}</h3><div class="todo ${x.cat}">${S.map(({ p, pl, m }) => `<div><button class="go" data-open="${esc(p.id)}"><span class="tx"><b>${esc(p.ko)}</b><span>${pl ? `${pl.d + 1}일차 ${esc(pl.t || "")}` : "일정에 없음"}</span></span></button>${from && m > 0 ? `<div class="dist">${fmt(m)}</div>` : ""}</div>`).join("") || `<p class="hint">아직 못 정했어요.</p>`}</div>
@@ -550,6 +556,7 @@ document.addEventListener("click", ev => {
   else if (D.city) setCity(D.city);
   else if (D.yt) { b.outerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${E(D.yt)}?autoplay=1&playsinline=1&start=${+D.t || 0}" title="유튜브 영상" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`; }
   else if (D.ig) b.outerHTML = igFrame(D.ig);
+  else if (D.big) { const o = document.createElement("button"); o.className = "big"; o.setAttribute("aria-label", "닫기"); o.innerHTML = pic("sh:" + D.big); o.onclick = () => o.remove(); document.body.append(o); }
   else if ("pk" in D) { pickKind = D.pk; pickDone = false; pickLast = ""; go("all"); }
   else if ("pkres" in D) { pickDone = !pickDone; go("all"); }
   else if (D.pk2) doPick(D.id, +D.pk2);
@@ -629,7 +636,7 @@ document.addEventListener("submit", e => {
   if (f.loc === "pick") { draft = f; go("map"); follow = false; $("#pick").hidden = false; $("#v-map").classList.add("picking"); if (map.getZoom() < 16) map.setZoom(16); }
   else savePlace(f, f.loc === "me" ? me : null);
 });
-document.addEventListener("keydown", e => { if (e.key === "Escape") { if (!$("#show").hidden) $("#show").hidden = true; else if (!$("#sheet").hidden) closeSheet(); } });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { if ($(".big")) $(".big").remove(); else if (!$("#show").hidden) $("#show").hidden = true; else if (!$("#sheet").hidden) closeSheet(); } });
 
 /* ---------- 시작 ---------- */
 const SKY = `<svg class="sky" viewBox="0 0 400 190" aria-hidden="true"><circle cx="312" cy="50" r="26" fill="#d9c28a"/><g fill="#b9c3c9"><path d="M0 190V120h34v-20h30v90zM300 190v-84h30v24h34v-34h36v94z"/><path d="M232 190V66q0-34 24-52 10 16 10 52v124z"/></g><g fill="#2c3e4a"><path d="M150 190l12-70h12l12 70z"/><circle cx="168" cy="112" r="17"/><circle cx="168" cy="62" r="11"/><path d="M165 16h6v90h-6z"/><path d="M196 190V88h28v102zM80 190v-56h46v56z"/></g><path d="M0 172q50-14 100 0t100 0 100 0 100 0v18H0z" fill="#7f929d" opacity=".9"/></svg>`;
