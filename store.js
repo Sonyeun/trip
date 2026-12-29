@@ -4,11 +4,11 @@
 const DEL = Symbol("delete");
 const Store = (() => {
   const KEY = "ourtrip-v2";
-  let docs = {}, onData = () => {}, onState = () => {}, onError = () => {}, col = null, me = "";
+  let docs = {}, onData = () => {}, onState = () => {}, onError = () => {}, onPlan = () => {}, col = null, me = "";
   const load = src => new Promise((ok, no) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s); });
   const readKey = t => { const q = new URLSearchParams(String(t).split("#").pop().trim()), k = q.get("k") || ""; return /^[A-Za-z0-9]{20,64}$/.test(k) ? { k, n: (q.get("n") || "").slice(0, 10) } : {}; };
   const clone = o => JSON.parse(JSON.stringify(o));
-  const seedDocs = d => { const o = { places: { p: d.places.p } }; d.days.forEach((x, i) => o["day" + i] = { title: x.title, s: x.s, base: x.base }); return o; };
+  const seedDocs = d => { const o = { places: { p: d.places.p, rev: d.rev || 0 } }; d.days.forEach((x, i) => o["day" + i] = { title: x.title, s: x.s, base: x.base }); return o; };
   const validSeed = d => d && d.v === 2 && d.places && d.places.p && Array.isArray(d.days) && d.days.length > 0;
 
   function patchLocal(id, patch) {
@@ -20,10 +20,27 @@ const Store = (() => {
     try { localStorage.setItem(KEY, JSON.stringify(docs)); } catch { onError("이 브라우저에 저장하지 못했어요"); }
     onData(docs);
   }
+  // plan.bin: 잠근 일정 파일. 비밀 링크의 열쇠로만 풀린다. 새 판(rev)이면 장소와 일정을 자동으로 반영한다.
+  async function readPlan(key) {
+    const r = await fetch("plan.bin", { cache: "no-store" }); if (!r.ok) throw 0;
+    const b = new Uint8Array(await r.arrayBuffer()), h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("plan:" + key));
+    const k = await crypto.subtle.importKey("raw", h, "AES-GCM", false, ["decrypt"]);
+    const d = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, k, b.slice(12))));
+    if (!validSeed(d)) throw 0; return d;
+  }
+  // 서버에 있는 최신 내용과 견준 뒤에만 고친다. 오래된 저장본으로 상대방이 바꾼 것을 덮지 않기 위해서다.
+  async function syncPlan(key) {
+    let plan; try { plan = await readPlan(key); } catch { return docs.places ? 0 : onState("offline"); }
+    try {
+      const now = {}; (await col.get({ source: "server" })).forEach(d => now[d.id] = d.data());
+      if (!now.places || !now.day0) return await Cloud.seed(plan);
+      if ((now.places.rev || 0) < plan.rev) { docs = now; onState("ready"); onData(docs); onPlan(plan); }
+    } catch (e) { if (!docs.places) onState(e.code === "permission-denied" ? "denied" : "offline"); }
+  }
   const Local = {
     async start() {
       try { docs = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { docs = {}; }
-      if (!docs.places) { try { await load("local-data.js"); docs = seedDocs(window.SEED); } catch { return onState("seed"); } }
+      if (!docs.places) { try { await load("local-data.js"); docs = seedDocs(window.SEED); } catch { return onState("offline"); } }
       onState("ready"); onData(docs);
     },
     update: patchLocal,
@@ -46,8 +63,9 @@ const Store = (() => {
       col.onSnapshot(q => {
         docs = {}; q.forEach(d => docs[d.id] = d.data());
         if (docs.places && docs.day0) { onState("ready"); onData(docs); }
-        else onState(q.metadata.fromCache ? "loading" : "seed");
+        else onState("loading");
       }, e => onState(e.code === "permission-denied" ? "denied" : "offline"));
+      syncPlan(key);
     },
     update(id, patch) {
       const F = firebase.firestore.FieldValue, o = {};
@@ -59,7 +77,7 @@ const Store = (() => {
   const impl = window.FIREBASE ? Cloud : Local;
   return {
     cloud: !!window.FIREBASE, validSeed, get who() { return me; },
-    start(h) { onData = h.data; onState = h.state; onError = h.error; return impl.start(); },
+    start(h) { onData = h.data; onState = h.state; onError = h.error; onPlan = h.plan; return impl.start(); },
     update: (id, p) => impl.update(id, p), seed: d => impl.seed(d), readKey,
   };
 })();

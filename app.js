@@ -165,7 +165,7 @@ function allItems() {
   return L0.map(p => card(p, inPlan[p.id] ? `<div class="dist day">${inPlan[p.id]}일차</div>` : "")).join("") || `<li class="none">찾는 곳이 없어요. 위에서 직접 추가할 수 있어요.</li>`;
 }
 function drawAll() {
-  $("#v-all").innerHTML = `<div class="top"><h1>가고 싶은 곳 ${all().length}</h1></div><div class="row from"><input id="q" type="search" placeholder="국수, 커피, 향수" aria-label="검색" value="${esc(allQ)}"><button class="b p" data-add>${ic("plus")}추가</button></div><div class="chips">${chips(allCat, "all")}</div><ul class="cards">${allItems()}</ul><div class="row"><label class="b file">일정 파일 다시 넣기<input id="mergef" type="file" accept=".json,application/json"></label></div>${Store.cloud ? "" : `<p class="hint">미리보기라서 이 기기에만 저장돼요.</p>`}`;
+  $("#v-all").innerHTML = `<div class="top"><h1>가고 싶은 곳 ${all().length}</h1></div><div class="row from"><input id="q" type="search" placeholder="국수, 커피, 향수" aria-label="검색" value="${esc(allQ)}"><button class="b p" data-add>${ic("plus")}추가</button></div><div class="chips">${chips(allCat, "all")}</div><ul class="cards">${allItems()}</ul>${Store.cloud ? "" : `<p class="hint">미리보기라서 이 기기에만 저장돼요.</p>`}`;
 }
 const TABS = [["map", "지도"], ["plan", "일정"], ["near", "이 근처"], ["all", "가고 싶은 곳"]];
 function draw() {
@@ -299,8 +299,6 @@ document.addEventListener("click", ev => {
 });
 document.addEventListener("change", e => {
   if (e.target.id === "from") { nearFrom = e.target.value; e.target.blur(); draw(); }
-  if (e.target.id === "mergef") { const f = e.target.files[0]; f && f.text().then(t => merge(JSON.parse(t))).catch(() => toast("이 파일은 넣을 수 없어요")); }
-  if (e.target.id === "seedf") { const f = e.target.files[0]; f && f.text().then(t => { const d = JSON.parse(t); if (!Store.validSeed(d)) throw 0; return Store.seed(d); }).catch(() => toast("이 파일로는 시작할 수 없어요")); }
 });
 document.addEventListener("input", e => {
   if (e.target.id === "q") { allQ = e.target.value; $("#v-all .cards").innerHTML = allItems(); }
@@ -320,18 +318,16 @@ const SKY = `<svg class="sky" viewBox="0 0 400 190" aria-hidden="true"><circle c
 const KEYIN = `<input id="keyin" aria-label="받은 링크" autocomplete="off"><button class="b p" data-enter>들어가기</button>`;
 // 새 파일의 장소를 더한다. 직접 추가한 장소와 이미 손댄 날의 일정은 그대로 둔다.
 function merge(d) {
-  if (!Store.validSeed(d)) throw 0;
   const n = Object.keys(d.places.p).filter(k => !byId[k]).length, sig = o => Object.keys(o).sort().map(k => [k, o[k].t, o[k].p, !!o[k].done, o[k].o].join()).join("|");
-  Store.update("places", Object.fromEntries(Object.entries(d.places.p).map(([k, p]) => ["p." + k, p])));
+  Store.update("places", Object.fromEntries(Object.entries(d.places.p).map(([k, p]) => ["p." + k, p]).concat([["rev", d.rev]])));
   d.days.forEach((x, i) => { const now = days[i]; if (!now) return; const s = Object.fromEntries(now.s.map(({ k, ...v }) => [k, v])); upd(sig(s) === sig(now.base) ? { base: x.base, s: x.s } : { base: x.base }, i); });
-  toast(`새 장소 ${n}곳을 넣었어요`);
+  toast(n ? `새 장소 ${n}곳이 들어왔어요` : "일정이 새로 바뀌었어요");
 }
 const GATE = {
   loading: ["우리 여행", "일정을 불러오고 있어요", ""],
   link: ["우리 여행", "받은 링크를 붙여넣어 주세요", KEYIN],
   denied: ["링크가 맞지 않아요", "받은 링크를 다시 붙여넣어 주세요", KEYIN],
   offline: ["연결하지 못했어요", "인터넷을 확인하고 새로고침해 주세요", ""],
-  seed: ["첫 준비", "받아둔 shanghai-data.json 파일을 넣으면 일정이 채워져요", `<label class="b p file">파일 고르기<input id="seedf" type="file" accept=".json,application/json"></label>`],
 };
 function state(s) {
   const ok = s === "ready"; $("#gate").hidden = ok; $("#app").hidden = !ok;
@@ -343,5 +339,5 @@ $("#locate").innerHTML = ic("near") + "<span>내 위치</span>";
 const sharedIn = new URLSearchParams(location.search), sharedText = ["title", "text", "url"].map(k => sharedIn.get(k)).filter(Boolean).join("\n");
 if (sharedText) history.replaceState(null, "", location.pathname);
 state("loading");
-Store.start({ state, error: toast, data(d) { setData(d); if (sharedText && !Store.shared) { Store.shared = true; openAdd({ raw: sharedText }); applyShare(); } } });
+Store.start({ state, error: toast, plan: merge, data(d) { setData(d); if (sharedText && !Store.shared) { Store.shared = true; openAdd({ raw: sharedText }); applyShare(); } } });
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
