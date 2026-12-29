@@ -8,7 +8,7 @@ const Store = (() => {
   const load = src => new Promise((ok, no) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s); });
   const readKey = t => { const q = new URLSearchParams(String(t).split("#").pop().trim()), k = q.get("k") || ""; return /^[A-Za-z0-9]{20,64}$/.test(k) ? { k, n: (q.get("n") || "").slice(0, 10) } : {}; };
   const clone = o => JSON.parse(JSON.stringify(o));
-  const seedDocs = d => { const o = { places: { p: d.places.p, i: d.places.i || {}, w: Object.fromEntries((d.hearts || []).map(k => [k, { pre: true }])), c: {}, l: {}, rev: d.rev || 0 } }; d.days.forEach((x, i) => o["day" + i] = { title: x.title, s: x.s, base: x.base }); return o; };
+  const seedDocs = d => { const o = { places: { p: d.places.p, i: d.places.i || {}, w: Object.fromEntries((d.hearts || []).map(k => [k, { pre: true }])), c: {}, l: Object.fromEntries(Object.entries(d.links || {}).filter(([, l]) => l.id).map(([u, l]) => [l.id, { url: u, ...l }])), v: {}, rev: d.rev || 0 } }; d.days.forEach((x, i) => o["day" + i] = { title: x.title || "", s: x.s, base: x.base, city: x.city || "sha", ...(x.date ? { date: x.date } : {}) }); return o; };
   const validSeed = d => d && d.v === 2 && d.places && d.places.p && Array.isArray(d.days) && d.days.length > 0;
 
   function patchLocal(id, patch) {
@@ -44,6 +44,7 @@ const Store = (() => {
       onState("ready"); onData(docs);
     },
     update: patchLocal,
+    create(id, o) { docs[id] = clone(o); patchLocal(id, {}); },
     async seed(d) { docs = seedDocs(d); patchLocal("places", {}); onState("ready"); },
   };
   const Cloud = {
@@ -72,12 +73,13 @@ const Store = (() => {
       for (const [k, v] of Object.entries(patch)) o[k] = v === DEL ? F.delete() : clone(v);
       col.doc(id).update(o).catch(e => onError(e.code === "permission-denied" ? "이 링크로는 바꿀 수 없어요" : "저장하지 못했어요. 다시 눌러 주세요"));
     },
+    create(id, o) { col.doc(id).set(clone(o)).catch(() => {}); },
     async seed(d) { const b = firebase.firestore().batch(), o = seedDocs(d); for (const k in o) b.set(col.doc(k), o[k]); await b.commit(); },
   };
   const impl = window.FIREBASE ? Cloud : Local;
   return {
     cloud: !!window.FIREBASE, validSeed, get who() { return me; },
     start(h) { onData = h.data; onState = h.state; onError = h.error; onPlan = h.plan; return impl.start(); },
-    update: (id, p) => impl.update(id, p), seed: d => impl.seed(d), readKey,
+    update: (id, p) => impl.update(id, p), create: (id, o) => impl.create(id, o), seed: d => impl.seed(d), readKey,
   };
 })();
