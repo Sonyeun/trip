@@ -443,11 +443,14 @@ addEventListener("popstate", () => { if (!$("#show").hidden) $("#show").hidden =
 const linkRow = (id, l) => `<div><a class="go" href="${esc(l.url)}" target="_blank" rel="noopener"><span class="tx"><b>${esc(l.t || SITE(l.url) + " 링크")}</b><span>${esc(SITE(l.url))}에서 보기</span></span></a><button class="b on" data-link="${esc(id)}">${ic("map")}지도</button></div>`;
 // 새로 짜는 화면에서 연 창은 새 일정에 넣는다.
 const drafting = () => planNew && (view === "plan" || focusId === NEW);
+// 디즈니처럼 할 것이 많은 곳은 종류별로 묶는다. ♥는 묶음 안에서 앞으로 온다.
+const grouped = I => { const G = {}; [...I].sort((a, b) => loved("i_" + b.id) - loved("i_" + a.id) || (a.n ?? 99) - (b.n ?? 99)).forEach(x => (G[x.g || VERB[x.cat][0]] ??= []).push(x)); return Object.entries(G).sort((a, b) => Math.min(...a[1].map(x => x.n ?? 99)) - Math.min(...b[1].map(x => x.n ?? 99))).map(([g, L]) => `<h3 class="sec">${esc(g)} ${L.length}</h3><ul class="buy in">${L.map(x => tile(x, true)).join("")}</ul>`).join(""); };
 // 카드 내용. 고르기와 가게 창이 같은 것을 쓴다.
 function details(p, s) {
   const L = linksOf(p.id), d = (t, v) => v ? `<dt>${t}</dt><dd>${esc(v)}</dd>` : "", I = itemsAt(p.id);
   return `${p.why ? `<p class="why">${esc(p.why)}</p>` : ""}
-  ${I.length ? `<h3 class="sec">여기서 ${herePart(p.id)} ${I.length}</h3><ul class="buy in">${I.map(x => tile(x, true)).join("")}</ul>` : ""}
+  ${p.course?.length ? `<h3 class="sec">이 순서로 돌아요</h3><ol class="course">${p.course.map(([t, a, m]) => `<li><time>${esc(t)}</time><span><b>${esc(a)}</b>${m ? `<small>${esc(m)}</small>` : ""}</span></li>`).join("")}</ol>` : ""}
+  ${I.some(x => x.g) ? grouped(I) : I.length ? `<h3 class="sec">여기서 ${herePart(p.id)} ${I.length}</h3><ul class="buy in">${I.map(x => tile(x, true)).join("")}</ul>` : ""}
   ${p.order && !I.length ? `<div class="order"><small>${p.cat === "meal" || p.cat === "cafe" ? "이거 시켜요" : "이거 해요"}</small>${esc(p.order)}</div>` : ""}
   ${p.tip ? `<p class="tip">${esc(p.tip)}</p>` : ""}
   <dl>${d("일정", s && s.t)}${d("가격", p.price)}${d("영업", p.hours)}${d("예약", p.book)}${d("주소", p.addr)}${me ? d("거리", "여기서 " + fmt(dist(me, p.w))) : HOME ? d("거리", "숙소에서 직선 " + fmt(dist(HOME.w, p.w))) : ""}</dl>
@@ -477,7 +480,7 @@ function openItem(id) {
   sheet(`<div class="hero"><span class="badge">${ic(x.cat)}</span><div><small>${VERB[x.cat][0]}</small><h2>${esc(x.ko)}</h2>${x.zh ? `<div class="zh" lang="zh">${esc(x.zh)}</div>` : ""}</div></div>
   ${itemMedia(x)}${x.why ? `<p class="what">${esc(x.why)}</p>` : ""}
   <button class="love" data-love="${k}" aria-pressed="${loved(k)}">${ic("all")}${loveText(k)}</button>
-  <dl>${x.price ? `<dt>가격</dt><dd>${esc(x.price)}</dd>` : ""}${x.au ? `<dt>호주</dt><dd>${esc(x.au)}</dd>` : ""}<dt>출처</dt><dd>${(x.src || []).filter(okUrl).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">글 ${i + 1}</a>`).join(" · ") || (x.mine ? `${esc(x.by || "우리")} 직접 추가` : "확인 전")}</dd></dl>
+  <dl>${x.price ? `<dt>${x.g && x.cat === "see" ? "정보" : "가격"}</dt><dd>${esc(x.price)}</dd>` : ""}${x.au ? `<dt>호주</dt><dd>${esc(x.au)}</dd>` : ""}<dt>출처</dt><dd>${(x.src || []).filter(okUrl).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">글 ${i + 1}</a>`).join(" · ") || (x.mine ? `${esc(x.by || "우리")} 직접 추가` : "확인 전")}</dd></dl>
   <h3 class="sec">${VERB[x.cat][2]}</h3><div class="todo ${x.cat}">${S.map(({ p, pl, m }) => `<div><button class="go" data-open="${esc(p.id)}"><span class="tx"><b>${esc(p.ko)}</b><span>${pl ? `${pl.d + 1}일차 ${esc(pl.t || "")}` : "일정에 없음"}</span></span></button>${from && m > 0 ? `<div class="dist">${fmt(m)}</div>` : ""}</div>`).join("") || `<p class="hint">아직 못 정했어요.</p>`}</div>
   ${S.map(({ p }) => [p, itemsAt(p.id).filter(y => y.id !== id)]).filter(([, a]) => a.length).slice(0, 3).map(([p, a]) => `<h3 class="sec">${esc(p.ko)}에서 같이 볼 것 ${a.length}</h3><ul class="buy strip">${a.map(y => tile(y, true)).join("")}</ul>`).join("")}
   ${L.length ? `<h3 class="sec">나온 링크</h3><div class="todo">${L.map(([i, l]) => linkRow(i, l)).join("")}</div>` : ""}
