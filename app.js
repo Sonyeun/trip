@@ -288,7 +288,7 @@ function openItem(id) {
 function openLink(id) {
   const l = links[id]; if (!l) return;
   const P = (l.ps || []).filter(p => byId[p]), X = (l.is || []).filter(x => items[x]);
-  sheet(`<h2 class="st">${esc(l.t || SITE(l.url) + " 링크")}</h2><p class="hint">${l.st === "ok" ? "" : l.st === "no" ? "내용을 읽지 못했어요. 채팅에 캡처를 올려 주세요." : "아직 정리 전이에요."}</p>
+  sheet(`<h2 class="st">${esc(l.t || SITE(l.url) + " 링크")}</h2><p class="hint">${l.st === "ok" ? esc(l.n || "") : l.st === "no" ? "내용을 읽지 못했어요. 채팅에 캡처를 올려 주세요." : "아직 정리 전이에요."}</p>
   <div class="row">${linkPlaces(l).length ? `<button class="b p w" data-focus="${esc(id)}">${ic("map")}지도에서 ${linkPlaces(l).length}곳 한번에 보기</button>` : ""}<a class="b w" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(SITE(l.url))}에서 보기</a></div>
   ${X.length ? `<h3 class="sec">나온 것</h3><div class="todo">${X.map(x => `<div><button class="go" data-item="${esc(x)}"><span class="tx"><b>${esc(items[x].ko)}</b></span></button></div>`).join("")}</div>` : ""}${P.length ? `<h3 class="sec">나온 가게</h3><div class="todo">${P.map(p => `<div><button class="go" data-open="${esc(p)}"><span class="tx"><b>${esc(byId[p].ko)}</b></span></button></div>`).join("")}</div>` : ""}
   <div class="mini"><button data-dellink="${esc(id)}">링크 지우기</button></div>`);
@@ -437,7 +437,7 @@ const KEYIN = `<input id="keyin" aria-label="받은 링크" autocomplete="off"><
 // 새 파일의 장소를 더한다. 직접 추가한 장소와 이미 손댄 날의 일정은 그대로 둔다.
 function merge(d) {
   const I = d.places.i || {}, n = Object.keys(d.places.p).filter(k => !byId[k] && k !== "hotel").length, sig = o => Object.keys(o).sort().map(k => [k, o[k].t, o[k].p, !!o[k].done, o[k].o].join()).join("|");
-  Store.update("places", Object.fromEntries(Object.entries(d.places.p).map(([k, p]) => ["p." + k, p]).concat(Object.entries(I).map(([k, x]) => ["i." + k, x]), Object.keys(items).filter(k => !I[k] && !items[k].mine).map(k => ["i." + k, DEL]), (d.hearts || []).filter(k => W[k]?.pre === undefined).map(k => [`w.${k}.pre`, true]), Object.entries(d.links || {}).filter(([k]) => links[k]).flatMap(([k, l]) => Object.entries(l).map(([f, v]) => [`l.${k}.${f}`, v])), [["rev", d.rev]])));
+  Store.update("places", Object.fromEntries(Object.entries(d.places.p).map(([k, p]) => ["p." + k, p]).concat(Object.entries(I).map(([k, x]) => ["i." + k, x]), Object.keys(items).filter(k => !I[k] && !items[k].mine).map(k => ["i." + k, DEL]), (d.hearts || []).filter(k => W[k]?.pre === undefined).map(k => [`w.${k}.pre`, true]), Object.entries(links).flatMap(([k, l]) => Object.entries((l && (d.links || {})[l.url]) || (d.links || {})[k] || {}).map(([f, v]) => [`l.${k}.${f}`, v])), [["rev", d.rev]])));
   d.days.forEach((x, i) => { const now = days[i]; if (!now) return; const s = Object.fromEntries(now.s.map(({ k, ...v }) => [k, v])); upd(sig(s) === sig(now.base) ? { base: x.base, s: x.s } : { base: x.base }, i); });
   toast(n ? `새 장소 ${n}곳이 들어왔어요` : "일정이 새로 바뀌었어요");
 }
