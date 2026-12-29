@@ -368,7 +368,7 @@ function drawPick() {
   const Q = pickQueue(), N = pickPool().length, p = Q[0], left = Q.length;
   const head = `<div class="chips">${chips(pickKind, "pk")}</div><div class="pkh"><span>${N - left} / ${N}</span><div class="bar"><i style="width:${N ? (N - left) / N * 100 : 0}%"></i></div><button data-pkres>${pickDone ? "이어서 고르기" : "고른 결과"}</button></div>`;
   if (pickDone || !p) return head + pickResult(!p);
-  return head + `<article class="pick ${p.cat}">${media(p, true)}<div class="pb"><i class="kd">${esc(kind(p))}</i>${linksOf(p.id).length ? `<i class="kd by">글 ${linksOf(p.id).length}개에 나옴</i>` : ""}${planOf(p.id) ? `<i class="kd by">${planOf(p.id).d + 1}일차에 있음</i>` : ""}<h2>${esc(p.ko)}</h2>${p.zh || p.en ? `<div class="zh">${esc(p.zh || p.en)}</div>` : ""}<p class="what">${esc(p.what)}</p>${details(p)}</div></article>
+  return head + `<article class="pick ${p.cat}">${media(p, true)}<div class="pb"><i class="kd">${esc(kind(p))}</i>${linksOf(p.id).some(([, l]) => !l.ad) ? `<i class="kd by">글 ${linksOf(p.id).filter(([, l]) => !l.ad).length}개에 나옴</i>` : ""}${planOf(p.id) ? `<i class="kd by">${planOf(p.id).d + 1}일차에 있음</i>` : ""}<h2>${esc(p.ko)}</h2>${p.zh || p.en ? `<div class="zh">${esc(p.zh || p.en)}</div>` : ""}<p class="what">${esc(p.what)}</p>${details(p)}</div></article>
   <div class="pact">${pickLast ? `<p aria-live="polite">${esc(pickLast)}<button data-pkundo>되돌리기</button></p>` : ""}<div class="row"><button class="b" data-pk2="-1" data-id="${esc(p.id)}">${ic("x")}넘기기</button><button class="b yes" data-pk2="1" data-id="${esc(p.id)}">${ic("all")}가고 싶어요</button></div></div>`;
 }
 function pickResult(end) {
