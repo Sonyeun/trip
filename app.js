@@ -55,11 +55,15 @@ const uid = () => "x" + Date.now().toString(36) + Math.random().toString(36).sli
 const searchUrl = p => `https://uri.amap.com/search?keyword=${encodeURIComponent(p.zh || p.ko)}&city=${encodeURIComponent("上海")}&src=trip&callnative=1`;
 const navUrl = p => `https://uri.amap.com/navigation?to=${p.lng.toFixed(6)},${p.lat.toFixed(6)},${encodeURIComponent(p.ko.replace(/,/g, " "))}&mode=${me && dist(me, p.w) > 1500 ? "bus" : "walk"}&src=trip&callnative=1`;
 const amapLink = u => { try { const h = new URL(u); return h.protocol === "https:" && /(^|\.)(amap|gaode)\.com$/.test(h.hostname) ? h.href : ""; } catch { return ""; } };
-function amapBtn(p, cls = "") {
-  const link = amapLink(p.link);
-  const [u, t] = p.approx ? link ? [link, "고덕지도에서 열기"] : p.zh ? [searchUrl(p), "고덕지도에서 찾기"] : [navUrl(p), "고덕지도로 길 찾기"] : [navUrl(p), "고덕지도로 길 찾기"];
-  return `<a class="b p ${cls}" href="${esc(u)}" target="_blank" rel="noopener">${ic("map")}${t}</a>`;
-}
+// 폰에서는 고덕지도 앱을 바로 연다. 안드로이드는 앱이 없으면 웹으로 넘어가고, 아이폰은 아래 웹 링크로 연다.
+const UA = navigator.userAgent, IOS = /iPhone|iPad|iPod/.test(UA) || (/Mac/.test(UA) && navigator.maxTouchPoints > 1), DROID = /Android/.test(UA);
+const app = (ios, droid, web) => IOS ? "iosamap://" + ios : DROID ? `intent://${droid[1]}#Intent;scheme=${droid[0]};S.browser_fallback_url=${encodeURIComponent(web)};end` : web;
+const E = encodeURIComponent;
+const viewApp = p => { const q = `poi?sourceApplication=trip&keywords=${E(p.zh || p.ko)}&dev=0`; return app(q, ["androidamap", q], searchUrl(p)); };
+const navApp = p => { const q = `sourceApplication=trip&dlat=${p.lat.toFixed(6)}&dlon=${p.lng.toFixed(6)}&dname=${E(p.zh || p.ko)}&dev=0&t=${me && dist(me, p.w) > 1500 ? 1 : 2}`; return app("path?" + q, ["amapuri", "route/plan/?" + q], navUrl(p)); };
+const A = (u, t, c) => `<a class="b ${c}" href="${esc(u)}" ${u.startsWith("http") ? 'target="_blank"' : ""} rel="noopener">${ic("map")}${t}</a>`;
+const amapView = (p, c = "") => { const l = amapLink(p.link); return l ? A(l, "고덕지도에서 보기", c) : p.zh ? A(viewApp(p), "고덕지도에서 보기", c) : ""; };
+const amapBtn = (p, c = "") => p.approx && (p.zh || amapLink(p.link)) ? amapView(p, "p " + c) : A(navApp(p), "고덕지도로 길 찾기", "p " + c);
 // 고덕지도 공유 글에서 링크, 이름, 주소, 좌표를 뽑는다. 짧은 링크(surl)는 좌표가 없어서 위치를 직접 정해야 한다.
 function parseShare(text) {
   const out = { link: "", name: "", addr: "", pos: null };
@@ -119,15 +123,17 @@ function drawMap() {
     if (on || z >= 16) m.bindTooltip(esc(p.ko), { permanent: true, direction: "bottom", offset: [0, size / 2 - 2], className: "lbl" + (on ? " on" : "") });
   });
 }
-function fitDay() { const b = today().filter(s => !s.done).map(s => byId[s.p].w); if (b.length) map.fitBounds(b, { paddingTopLeft: [40, 80], paddingBottomRight: [40, 230], maxZoom: 16 }); }
+function fitDay() { const b = today().filter(s => !s.done).map(s => byId[s.p].w); if (b.length) map.fitBounds(b, { paddingTopLeft: [40, 80], paddingBottomRight: [40, 90], maxZoom: 16 }); }
 
+let nowOpen = false;
 function drawNow() {
-  const s = cur(), e = $("#now");
-  if (!s) { e.className = ""; e.innerHTML = `<div class="fin">${ic("all")}<div><h2>${day + 1}일차 끝!</h2><p>오늘도 많이 걸었어요. 푹 쉬어요.</p></div></div>`; return; }
+  const s = cur(), e = $("#now"), x = `<button class="x" data-now="0" aria-label="닫기">${ic("x")}</button>`;
+  if (!nowOpen) { e.className = "pill"; e.innerHTML = `<button class="b" data-now="1">${s ? "다음 갈 곳" : `${day + 1}일차 끝`}</button>`; return; }
+  if (!s) { e.className = ""; e.innerHTML = `<div class="fin">${ic("all")}<div><h2>${day + 1}일차 끝!</h2><p>오늘도 많이 걸었어요. 푹 쉬어요.</p></div></div>${x}`; return; }
   const p = byId[s.p];
   e.className = p.cat;
   e.innerHTML = `<button class="nowtop" data-open="${esc(p.id)}" data-k="${s.k}"><span class="badge">${ic(p.cat)}</span><span class="nt"><small>다음은 여기${s.t ? " · " + esc(s.t) : ""}</small><b>${esc(p.ko)}</b><span>${esc(p.what)}</span></span>${me ? `<em>${fmt(dist(me, p.w))}</em>` : ""}</button>
-  <div class="row">${amapBtn(p, "w")}${p.cat === "meal" ? `<button class="b" data-swap="${s.k}">다른 거 먹을래</button>` : `<button class="b" data-nearof="${esc(p.id)}">이 근처</button>`}<button class="b ok" data-done="${s.k}">${ic("check")}다녀왔어요</button></div>`;
+  <div class="row">${amapBtn(p, "w")}${p.cat === "meal" ? `<button class="b" data-swap="${s.k}">다른 거 먹을래</button>` : `<button class="b" data-nearof="${esc(p.id)}">이 근처</button>`}<button class="b ok" data-done="${s.k}">${ic("check")}다녀왔어요</button></div>${x}`;
 }
 
 /* ---------- 목록 ---------- */
@@ -151,14 +157,15 @@ function drawNear() {
   <div class="row from">${me ? `<button class="b ${nearFrom ? "" : "p"}" data-frome>${ic("near")}내 위치</button>` : `<button class="b p" data-gps>${ic("near")}내 위치로 찾기</button>`}<select id="from" aria-label="기준 장소"><option value="">일정에서 고르기</option>${today().map((x, i) => `<option value="${esc(x.p)}" ${nearFrom === x.p ? "selected" : ""}>${i + 1}. ${esc(byId[x.p].ko)}</option>`).join("")}</select></div>
   ${geoErr ? `<p class="hint">${esc(geoErr)}</p>` : ""}<div class="chips">${chips(nearCat, "near")}</div><ul class="cards">${L0.map(([d, p]) => card(p, far(d))).join("")}</ul>`;
 }
+const KO = Object.keys(CATS);
 function allItems() {
   const q = allQ.trim().toLowerCase(), inPlan = {};
   days.forEach((d, i) => d.s.forEach(s => inPlan[s.p] ??= i + 1));
-  const L0 = all().filter(p => (!allCat || p.cat === allCat) && (!q || [p.ko, p.zh, p.sub, p.what, p.order].join(" ").toLowerCase().includes(q)));
+  const L0 = all().filter(p => (!allCat || p.cat === allCat) && (!q || [p.ko, p.zh, p.sub, p.what, p.order].join(" ").toLowerCase().includes(q))).sort((a, b) => KO.indexOf(a.cat) - KO.indexOf(b.cat) || !!b.top - !!a.top || (b.sub === "향수") - (a.sub === "향수") || (a.sub || "").localeCompare(b.sub || "", "ko") || a.ko.localeCompare(b.ko, "ko"));
   return L0.map(p => card(p, inPlan[p.id] ? `<div class="dist day">${inPlan[p.id]}일차</div>` : "")).join("") || `<li class="none">찾는 곳이 없어요. 위에서 직접 추가할 수 있어요.</li>`;
 }
 function drawAll() {
-  $("#v-all").innerHTML = `<div class="top"><h1>가고 싶은 곳 ${all().length}</h1></div><div class="row from"><input id="q" type="search" placeholder="국수, 커피, 향수" aria-label="검색" value="${esc(allQ)}"><button class="b p" data-add>${ic("plus")}추가</button></div><div class="chips">${chips(allCat, "all")}</div><ul class="cards">${allItems()}</ul>${Store.cloud ? "" : `<p class="hint">미리보기라서 이 기기에만 저장돼요.</p>`}`;
+  $("#v-all").innerHTML = `<div class="top"><h1>가고 싶은 곳 ${all().length}</h1></div><div class="row from"><input id="q" type="search" placeholder="국수, 커피, 향수" aria-label="검색" value="${esc(allQ)}"><button class="b p" data-add>${ic("plus")}추가</button></div><div class="chips">${chips(allCat, "all")}</div><ul class="cards">${allItems()}</ul><div class="row"><label class="b file">일정 파일 다시 넣기<input id="mergef" type="file" accept=".json,application/json"></label></div>${Store.cloud ? "" : `<p class="hint">미리보기라서 이 기기에만 저장돼요.</p>`}`;
 }
 const TABS = [["map", "지도"], ["plan", "일정"], ["near", "이 근처"], ["all", "가고 싶은 곳"]];
 function draw() {
@@ -187,8 +194,8 @@ function openPlace(id, k) {
   ${p.order ? `<div class="order"><small>${p.cat === "meal" || p.cat === "cafe" ? "이거 시켜요" : "이거 해요"}</small>${esc(p.order)}</div>` : ""}
   <dl>${d("일정", s && s.t)}${d("영업", p.hours)}${d("주소", p.addr)}${me ? d("거리", "여기서 " + fmt(dist(me, p.w))) : ""}</dl>
   ${p.approx ? `<p class="warn">핀 위치는 대략이에요. 고덕지도에서 이름으로 찾아가세요.</p>` : ""}
-  <div class="row">${amapBtn(p, "w")}${p.zh ? `<button class="b" data-show="${esc(p.id)}">중국어 크게 보기</button>` : ""}${s ? `<button class="b ok" data-done="${s.k}">${ic("check")}${s.done ? "완료 취소" : "다녀왔어요"}</button>` : `<button class="b ok" data-ins="${esc(p.id)}">${ic("plus")}일정에 넣기</button>`}</div>
-  <div class="row">${s && p.cat === "meal" ? `<button class="b" data-swap="${s.k}">다른 거 먹을래</button>` : ""}<button class="b" data-nearof="${esc(p.id)}">이 근처 보기</button>${p.zh && !p.approx ? `<a class="b" href="${esc(searchUrl(p))}" target="_blank" rel="noopener">이름으로 검색</a>` : ""}</div>
+  <div class="row">${amapBtn(p, "w")}${p.approx ? "" : amapView(p, "w")}${p.zh ? `<button class="b" data-show="${esc(p.id)}">중국어 크게 보기</button>` : ""}${s ? `<button class="b ok" data-done="${s.k}">${ic("check")}${s.done ? "완료 취소" : "다녀왔어요"}</button>` : `<button class="b ok" data-ins="${esc(p.id)}">${ic("plus")}일정에 넣기</button>`}</div>
+  <div class="row">${s && p.cat === "meal" ? `<button class="b" data-swap="${s.k}">다른 거 먹을래</button>` : ""}<button class="b" data-nearof="${esc(p.id)}">이 근처 보기</button></div>${IOS ? `<div class="mini"><a href="${esc(p.approx ? searchUrl(p) : navUrl(p))}" target="_blank" rel="noopener">앱이 안 열리면 웹으로 보기</a></div>` : ""}
   ${s ? `<div class="mini"><button data-mv="-1" data-k="${s.k}">앞으로</button><button data-mv="1" data-k="${s.k}">뒤로</button><button data-rm="${s.k}">일정에서 빼기</button></div>` : p.mine ? `<div class="mini"><button data-del="${esc(p.id)}">이 장소 지우기</button></div>` : ""}`, p.cat);
 }
 function openShow(id) {
@@ -269,6 +276,7 @@ document.addEventListener("click", ev => {
   else if ("map" in D) { mapCat = D.map; draw(); }
   else if ("near" in D) { nearCat = D.near; draw(); }
   else if ("all" in D) { allCat = D.all; draw(); }
+  else if (D.now) { nowOpen = D.now === "1"; drawNow(); }
   else if (D.open) openPlace(D.open, D.k);
   else if (D.done) { const s = step(D.done), on = !s.done; closeSheet(); upd({ [`s.${s.k}.done`]: on }); const n = cur(); if (on && n && view === "map" && !follow) map.panTo(byId[n.p].w); }
   else if (D.swap) openSwap(D.swap);
@@ -291,6 +299,7 @@ document.addEventListener("click", ev => {
 });
 document.addEventListener("change", e => {
   if (e.target.id === "from") { nearFrom = e.target.value; e.target.blur(); draw(); }
+  if (e.target.id === "mergef") { const f = e.target.files[0]; f && f.text().then(t => merge(JSON.parse(t))).catch(() => toast("이 파일은 넣을 수 없어요")); }
   if (e.target.id === "seedf") { const f = e.target.files[0]; f && f.text().then(t => { const d = JSON.parse(t); if (!Store.validSeed(d)) throw 0; return Store.seed(d); }).catch(() => toast("이 파일로는 시작할 수 없어요")); }
 });
 document.addEventListener("input", e => {
@@ -309,6 +318,14 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") { if (!$("#s
 /* ---------- 시작 ---------- */
 const SKY = `<svg class="sky" viewBox="0 0 400 190" aria-hidden="true"><circle cx="312" cy="50" r="26" fill="#d9c28a"/><g fill="#b9c3c9"><path d="M0 190V120h34v-20h30v90zM300 190v-84h30v24h34v-34h36v94z"/><path d="M232 190V66q0-34 24-52 10 16 10 52v124z"/></g><g fill="#2c3e4a"><path d="M150 190l12-70h12l12 70z"/><circle cx="168" cy="112" r="17"/><circle cx="168" cy="62" r="11"/><path d="M165 16h6v90h-6z"/><path d="M196 190V88h28v102zM80 190v-56h46v56z"/></g><path d="M0 172q50-14 100 0t100 0 100 0 100 0v18H0z" fill="#7f929d" opacity=".9"/></svg>`;
 const KEYIN = `<input id="keyin" aria-label="받은 링크" autocomplete="off"><button class="b p" data-enter>들어가기</button>`;
+// 새 파일의 장소를 더한다. 직접 추가한 장소와 이미 손댄 날의 일정은 그대로 둔다.
+function merge(d) {
+  if (!Store.validSeed(d)) throw 0;
+  const n = Object.keys(d.places.p).filter(k => !byId[k]).length, sig = o => Object.keys(o).sort().map(k => [k, o[k].t, o[k].p, !!o[k].done, o[k].o].join()).join("|");
+  Store.update("places", Object.fromEntries(Object.entries(d.places.p).map(([k, p]) => ["p." + k, p])));
+  d.days.forEach((x, i) => { const now = days[i]; if (!now) return; const s = Object.fromEntries(now.s.map(({ k, ...v }) => [k, v])); upd(sig(s) === sig(now.base) ? { base: x.base, s: x.s } : { base: x.base }, i); });
+  toast(`새 장소 ${n}곳을 넣었어요`);
+}
 const GATE = {
   loading: ["우리 여행", "일정을 불러오고 있어요", ""],
   link: ["우리 여행", "받은 링크를 붙여넣어 주세요", KEYIN],

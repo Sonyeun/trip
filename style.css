@@ -108,3 +108,7 @@ form .chips{flex-wrap:wrap}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 form>label{margin-top:14px}#days button{padding:5px 8px;min-width:78px}
 #keyin{width:100%;margin-bottom:10px}
+#now.pill{left:50%;right:auto;transform:translateX(-50%);background:none;box-shadow:none;padding:0}
+#now.pill .b{border-radius:22px;padding:0 20px;box-shadow:0 3px 12px #22282d33;white-space:nowrap}
+#now>.x{position:absolute;top:6px;right:6px}#now .nowtop{padding-right:44px}
+.mini a{color:var(--sub);font-size:14px}
