@@ -49,7 +49,7 @@ function setData(docs) {
     if (CATS[p.cat]) byId[id] = { ...p, id, w: geo(p.lat, p.lng) };
   }
   items = {}; W = docs.places.w || {}; C = docs.places.c || {}; links = {};
-  for (const [id, x] of Object.entries(docs.places.i || {})) if (x && CATS[x.cat] && cityOf(x) === city) items[id] = { ...x, id, im: x.im || (x.sh?.length ? { sh: shotsOf(x)[0][0] } : undefined), ps: (x.ps || []).filter(p => byId[p]) };
+  for (const [id, x] of Object.entries(docs.places.i || {})) if (x && CATS[x.cat] && cityOf(x) === city) items[id] = { ...x, id, im: x.sh?.length ? { sh: shotsOf(x)[0][0] } : x.im, ps: (x.ps || []).filter(p => byId[p]) };
   for (const [id, l] of Object.entries(docs.places.l || {})) if (l && (l.city ? l.city === city : l.st !== "ok" || city === "sha")) links[id] = l;
   days = [];
   for (let i = 0; docs["day" + i]; i++) {
@@ -76,24 +76,34 @@ const upd = (patch, d = day) => Store.update("day" + days[d].id, patch);
 const imgUrl = (im, w) => { if (im.sh) return "sh:" + im.sh; const f = encodeURIComponent(im[0].replace(/ /g, "_")).replace(/'/g, "%27"); return `https://upload.wikimedia.org/wikipedia/commons/thumb/${im[3]}/${f}/${w}px-${f}`; };
 const pic = src => src.startsWith("sh:") ? `<img data-sh="${esc(src.slice(3))}" alt="" decoding="async">` : `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`;
 const shotsOf = o => (o.sh || []).map(s => s.split("|"));
-const shotFig = ([id, u]) => { const l = Object.values(links).find(l => l?.url === u); return `<figure class="ph sh"><button data-big="${esc(id)}" aria-label="사진 크게 보기">${pic("sh:" + id)}</button><figcaption><a href="${esc(okUrl(u) ? u : "")}" target="_blank" rel="noopener">인스타 · ${esc(l?.t || "글 보기")}</a></figcaption></figure>`; };
+const shotFig = ([id, u]) => { const l = Object.values(links).find(l => l?.url === u); return `<figure class="ph sh"><button data-big="${esc(id)}" aria-label="사진 크게 보기">${pic("sh:" + id)}</button><figcaption><a href="${esc(okUrl(u) ? u : "")}" target="_blank" rel="noopener">${esc((igId(u) ? "인스타 · " : ytId(u) ? "유튜브 · " : "") + (l?.t || "글 보기"))}</a></figcaption></figure>`; };
 // 화면에 가까워진 사진만 풀어서 보여준다.
 const shotIO = new IntersectionObserver(E => E.forEach(({ isIntersecting, target: e }) => { if (!isIntersecting) return; shotIO.unobserve(e); Store.shot(e.dataset.sh).then(u => e.src = u, () => e.remove()); }), { rootMargin: "300px" });
 new MutationObserver(() => document.querySelectorAll("img[data-sh]:not([data-on])").forEach(e => { e.dataset.on = 1; shotIO.observe(e); })).observe(document.documentElement, { childList: true, subtree: true });
-const imOf = p => p.im || (p.sh?.length && { sh: shotsOf(p)[0][0] }) || itemsAt(p.id).find(x => x.im)?.im;
+const imOf = p => (p.sh?.length && { sh: shotsOf(p)[0][0] }) || p.im || itemsAt(p.id).find(x => x.im)?.im || (c => c && { sh: c })(linksOf(p.id).find(([, l]) => l.cv)?.[1].cv);
+const itemIm = x => x.im || x.ps.map(q => byId[q]).map(q => q.sh?.length ? { sh: shotsOf(q)[0][0] } : q.im).find(Boolean);
 const igId = u => (/instagram\.com\/(?:[\w.]+\/)?(?:p|reel|reels|tv)\/([\w-]+)/.exec(u) || [])[1];
-// 카드 맨 위 사진과 영상. 사진 → 유튜브 → 인스타 순서로 옆으로 넘긴다. 영상은 눌러야 불러온다.
+// 사진 묶음. 여러 장이면 1/3, 2/3처럼 몇 번째인지 보여준다.
+const reel = F => `<div class="media ${F.length > 1 ? "many" : ""}">${F.map((f, i) => F.length > 1 ? f.replace("</figure>", `<span class="no">${i + 1}/${F.length}</span></figure>`) : f).join("")}</div>`;
+const commons = im => `<figure class="ph">${pic(imgUrl(im, 500))}<figcaption><a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(im[0].replace(/ /g, "_"))}" target="_blank" rel="noopener">사진 ${esc(im[1])}, ${esc(im[2])}</a></figcaption></figure>`;
+const ytFig = (l, t) => `<figure class="ph yt"><button data-yt="${ytId(l.url)}" data-t="${t || 0}" aria-label="${esc(l.t)} 영상 보기">${pic(`https://i.ytimg.com/vi/${ytId(l.url)}/hqdefault.jpg`)}<i>${ic("play")}</i></button><figcaption>유튜브 · ${esc(l.t)}</figcaption></figure>`;
+// 카드 맨 위 사진. 가게 사진 → 유튜브 → 이 가게가 나온 글의 첫 장 순서.
 function media(p, auto) {
-  const im = imOf(p), F = [], L = linksOf(p.id).map(([, l]) => l), food = !p.im && p.cat !== "see";
-  for (const s of shotsOf(p)) F.push(shotFig(s));
-  if (im && !im.sh && !(F.length && food)) F.push(`<figure class="ph">${pic(imgUrl(im, 500))}<figcaption>${food ? "예시 사진 · " : ""}<a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(im[0].replace(/ /g, "_"))}" target="_blank" rel="noopener">${esc(im[1])}, ${esc(im[2])}</a></figcaption></figure>`);
-  for (const l of L) if (ytId(l.url)) F.push(`<figure class="ph yt"><button data-yt="${ytId(l.url)}" data-t="${+l.m?.[p.id]?.t || 0}" aria-label="${esc(l.t)} 영상 보기">${pic(`https://i.ytimg.com/vi/${ytId(l.url)}/hqdefault.jpg`)}<i>${ic("play")}</i></button><figcaption>유튜브 · ${esc(l.t)}</figcaption></figure>`);
-  for (const l of L) if (igId(l.url) && !shotsOf(p).some(s => s[1] === l.url)) F.push(`<figure class="ph ig">${auto && !F.length ? igFrame(igId(l.url)) : `<button class="b" data-ig="${igId(l.url)}">${ic("play")}인스타 보기</button>`}<figcaption>인스타 · ${esc(l.t)}</figcaption></figure>`);
-  return F.length ? `<div class="media ${F.length > 1 ? "many" : ""}">${F.join("")}</div>` : `<div class="media no"><span>${ic(p.cat)}아직 사진이 없어요</span></div>`;
+  const F = shotsOf(p).map(shotFig), L = linksOf(p.id).map(([, l]) => l), has = new Set(shotsOf(p).map(s => s[0]));
+  if (p.im && !p.im.sh) F.push(commons(p.im));
+  for (const l of L) if (ytId(l.url)) F.push(ytFig(l, +l.m?.[p.id]?.t));
+  for (const l of L) if (l.cv && F.length < 8 && !has.has(l.cv)) { has.add(l.cv); F.push(shotFig([l.cv, l.url])); }
+  if (!F.length) for (const l of L) if (igId(l.url)) F.push(`<figure class="ph ig">${auto && !F.length ? igFrame(igId(l.url)) : `<button class="b" data-ig="${igId(l.url)}">${ic("play")}인스타 보기</button>`}<figcaption>인스타 · ${esc(l.t)}</figcaption></figure>`);
+  return F.length ? reel(F) : `<div class="media no"><span>${ic(p.cat)}아직 사진이 없어요</span></div>`;
+}
+// 살 것·먹을 것 사진. 품목 사진이 없으면 파는 가게 사진을 가게 이름과 함께 보여준다.
+function itemMedia(x) {
+  const F = shotsOf(x).map(shotFig), has = new Set(shotsOf(x).map(s => s[0])); if (x.im && !x.im.sh) F.push(commons(x.im));
+  if (F.length < 3) for (const q of x.ps.map(q => byId[q])) for (const s of shotsOf(q).slice(0, 2)) if (!has.has(s[0]) && F.length < 5) { has.add(s[0]); F.push(shotFig(s).replace("<figcaption>", `<figcaption>${esc(q.ko)} · `)); }
+  return F.length ? reel(F) : "";
 }
 const igFrame = id => `<iframe src="https://www.instagram.com/p/${id}/embed/" title="인스타 게시물" loading="lazy" allowfullscreen></iframe>`;
 const badge = (cat, im) => `<span class="badge">${ic(cat)}${im ? pic(imgUrl(im, 250)) : ""}</span>`;
-const photo = (im, food) => im ? `<figure class="ph">${pic(imgUrl(im, 500))}<figcaption>${food ? "파는 가게 사진이 아니라 예시예요. " : ""}<a href="https://commons.wikimedia.org/wiki/File:${encodeURIComponent(im[0].replace(/ /g, "_"))}" target="_blank" rel="noopener">사진 ${esc(im[1])}, ${esc(im[2])}</a></figcaption></figure>` : "";
 const ytId = u => (/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/)([\w-]{11})/.exec(u) || [])[1];
 const patchP = o => Store.update("places", o), who = () => Store.who || "나";
 // ♥ 가고 싶어요: W["p_가게" 또는 "i_할것"] = {이름: true}. pre는 미리 붙여둔 것.
@@ -264,7 +274,8 @@ function drawNow() {
 // 태그는 가게 종류 하나만. 직접 추가한 곳은 큰 분류로 보여준다.
 const kind = p => p.mine ? CATS[p.cat] : p.sub || CATS[p.cat];
 const herePart = id => [...new Set(itemsAt(id).map(x => VERB[x.cat][0]))].join(" · ");
-const card = (p, right = "") => `<li class="card ${p.cat}"><button class="go" data-open="${esc(p.id)}">${badge(p.cat, imOf(p))}<span class="tx"><b>${esc(p.ko)}</b><span>${esc(p.what)}</span><i class="kd">${esc(kind(p))}</i>${p.by ? `<i class="kd by">${esc(p.by)} 추가</i>` : ""}</span></button>${right}</li>`;
+const ctag = () => `<i class="ct">${CITY[city].name}</i>`;
+const card = (p, right = "") => `<li class="card ${p.cat}"><button class="go" data-open="${esc(p.id)}">${badge(p.cat, imOf(p))}<span class="tx"><b>${esc(p.ko)}</b><span>${esc(p.what)}</span>${view === "all" ? ctag() : ""}<i class="kd">${esc(kind(p))}</i>${p.by ? `<i class="kd by">${esc(p.by)} 추가</i>` : ""}</span></button>${right}</li>`;
 const planSeg = () => `<div class="seg" role="group" aria-label="일정 고르기"><button data-pmode="now" aria-pressed="${!planNew}">지금 일정</button><button data-pmode="new" aria-pressed="${planNew}">새로 짜기</button></div>`;
 let pickCat = "love", pickQ = "";
 const PH0 = "이날 이름 (예: 난징동루 구경)";
@@ -348,7 +359,7 @@ function allItems() {
   const q = allQ.trim().toLowerCase(), hit = (...t) => !q || t.join(" ").toLowerCase().includes(q), ord = (a, b) => KO.indexOf(a.cat) - KO.indexOf(b.cat);
   if (mode === "list") return Object.values(items).filter(x => x.cat !== "shop" && (!allCat || x.cat === allCat) && (!onlyLove || loved("i_" + x.id)) && hit(x.ko, x.zh, x.why, ...x.ps.map(p => byId[p].ko)))
     .sort((a, b) => byLove("i_")(a, b) || ord(a, b) || a.ko.localeCompare(b.ko, "ko"))
-    .map(x => { const d = x.ps.map(planOf).filter(Boolean).sort((a, b) => a.d - b.d)[0]; return `<li class="card ${x.cat === "shop" ? "it" : ""} ${x.cat} ${got(x) ? "done" : ""}">${tick(x)}<button class="go" data-item="${esc(x.id)}">${badge(x.cat, x.im)}<span class="tx"><b>${esc(x.ko)}</b><span>${x.ps[0] ? esc(byId[x.ps[0]].ko) + (x.ps.length > 1 ? ` 외 ${x.ps.length - 1}곳` : "") : "가게를 아직 못 정했어요"}</span><i class="kd">${VERB[x.cat][0]}</i></span></button>${dayTag(d)}${heart("i_" + x.id)}</li>`; }).join("") || `<li class="none">${onlyLove ? "아직 ♥한 것이 없어요." : "찾는 것이 없어요."}</li>`;
+    .map(x => { const d = x.ps.map(planOf).filter(Boolean).sort((a, b) => a.d - b.d)[0]; return `<li class="card ${x.cat === "shop" ? "it" : ""} ${x.cat} ${got(x) ? "done" : ""}">${tick(x)}<button class="go" data-item="${esc(x.id)}">${badge(x.cat, itemIm(x))}<span class="tx"><b>${esc(x.ko)}</b><span>${x.ps[0] ? esc(byId[x.ps[0]].ko) + (x.ps.length > 1 ? ` 외 ${x.ps.length - 1}곳` : "") : "가게를 아직 못 정했어요"}</span>${ctag()}<i class="kd">${VERB[x.cat][0]}</i></span></button>${dayTag(d)}${heart("i_" + x.id)}</li>`; }).join("") || `<li class="none">${onlyLove ? "아직 ♥한 것이 없어요." : "찾는 것이 없어요."}</li>`;
   return all().filter(p => (!allCat || p.cat === allCat) && (!allSub || kind(p) === allSub) && (!onlyLove || loved("p_" + p.id)) && hit(p.ko, p.zh, kind(p), p.what, p.order, ...itemsAt(p.id).map(x => x.ko)))
     .sort((a, b) => byLove("p_")(a, b) || ord(a, b) || !!b.top - !!a.top || (b.sub === "향수") - (a.sub === "향수") || (a.sub || "").localeCompare(b.sub || "", "ko") || a.ko.localeCompare(b.ko, "ko"))
     .map(p => card(p, dayTag(planOf(p.id)) + heart("p_" + p.id))).join("") || `<li class="none">${onlyLove ? "아직 ♥한 곳이 없어요." : "찾는 곳이 없어요. 위에서 직접 추가할 수 있어요."}</li>`;
@@ -374,7 +385,7 @@ function drawPick() {
   const Q = pickQueue(), N = pickPool().length, p = Q[0], left = Q.length;
   const head = `<div class="chips">${chips(pickKind, "pk")}</div><div class="pkh"><span>${N - left} / ${N}</span><div class="bar"><i style="width:${N ? (N - left) / N * 100 : 0}%"></i></div><button data-pkres>${pickDone ? "이어서 고르기" : "고른 결과"}</button></div>`;
   if (pickDone || !p) return head + pickResult(!p);
-  return head + `<article class="pick ${p.cat}">${media(p, true)}<div class="pb"><i class="kd">${esc(kind(p))}</i>${linksOf(p.id).some(([, l]) => !l.ad) ? `<i class="kd by">글 ${linksOf(p.id).filter(([, l]) => !l.ad).length}개에 나옴</i>` : ""}${planOf(p.id) ? `<i class="kd by">${planOf(p.id).d + 1}일차에 있음</i>` : ""}<h2>${esc(p.ko)}</h2>${p.zh || p.en ? `<div class="zh">${esc(p.zh || p.en)}</div>` : ""}<p class="what">${esc(p.what)}</p>${details(p)}</div></article>
+  return head + `<article class="pick ${p.cat}">${media(p, true)}<div class="pb">${ctag()}<i class="kd">${esc(kind(p))}</i>${linksOf(p.id).some(([, l]) => !l.ad) ? `<i class="kd by">글 ${linksOf(p.id).filter(([, l]) => !l.ad).length}개에 나옴</i>` : ""}${planOf(p.id) ? `<i class="kd by">${planOf(p.id).d + 1}일차에 있음</i>` : ""}<h2>${esc(p.ko)}</h2>${p.zh || p.en ? `<div class="zh">${esc(p.zh || p.en)}</div>` : ""}<p class="what">${esc(p.what)}</p>${details(p)}</div></article>
   <div class="pact">${pickLast ? `<p aria-live="polite">${esc(pickLast)}<button data-pkundo>되돌리기</button></p>` : ""}<div class="row"><button class="b" data-pk2="-1" data-id="${esc(p.id)}">${ic("x")}넘기기</button><button class="b yes" data-pk2="1" data-id="${esc(p.id)}">${ic("all")}가고 싶어요</button></div></div>`;
 }
 function pickResult(end) {
@@ -389,13 +400,18 @@ function doPick(id, y) {
   patchP(y > 0 ? { [`w.p_${id}.${n}`]: true, [`v.${id}.${n}`]: 0 } : { [`v.${id}.${n}`]: -1, [`w.p_${id}.${n}`]: false });
   $("#v-all").scrollTop = 0;
 }
-// 살 것: 사진, 가격, 파는 곳을 크게 보여준다.
+// 품목 타일: 사진, 가격, 체크와 ♥.
+const tile = (x, here) => { const im = itemIm(x); return `<li class="${x.cat} ${got(x) ? "done" : ""}"><button class="im" data-item="${esc(x.id)}" aria-label="${esc(x.ko)}">${ic(x.cat)}${im ? pic(imgUrl(im, 500)) : ""}${im && !x.im ? `<i>가게 사진</i>` : x.sh?.length > 1 ? `<i>${x.sh.length}장</i>` : ""}</button><button class="go" data-item="${esc(x.id)}"><span class="tx"><b>${esc(x.ko)}</b>${x.price ? `<span class="pr">${esc(x.price)}</span>` : ""}${here || !x.ps.length ? "" : `<span>${esc(byId[x.ps[0]].ko)}${x.ps.length > 1 ? ` 외 ${x.ps.length - 1}곳` : ""}</span>`}</span></button><div class="bt">${tick(x)}${heart("i_" + x.id)}</div></li>`; };
+// 살 것: 가게별로 묶어서 그 가게에서 살 것을 한 번에 보여준다.
 function drawBuy() {
-  const X = Object.values(items).filter(x => x.cat === "shop").sort((a, b) => got(a) - got(b) || byLove("i_")(a, b) || !!b.top - !!a.top || a.ko.localeCompare(b.ko, "ko"));
-  return X.length ? `<ul class="buy">${X.map(x => `<li class="shop ${got(x) ? "done" : ""}"><button class="im" data-item="${esc(x.id)}" aria-label="${esc(x.ko)}">${ic("shop")}${x.im ? pic(imgUrl(x.im, 500)) : ""}</button><button class="go" data-item="${esc(x.id)}"><span class="tx"><b>${esc(x.ko)}</b>${x.price ? `<span class="pr">${esc(x.price)}</span>` : ""}<span>${x.ps[0] ? esc(byId[x.ps[0]].ko) + (x.ps.length > 1 ? ` 외 ${x.ps.length - 1}곳` : "") : esc(x.where || "파는 곳 확인 전")}</span></span></button><div class="bt">${tick(x)}${heart("i_" + x.id)}</div></li>`).join("")}</ul>` : `<p class="empty">아직 정리한 게 없어요.</p>`;
+  const X = Object.values(items).filter(x => x.cat === "shop").sort((a, b) => got(a) - got(b) || byLove("i_")(a, b) || !!b.top - !!a.top || a.ko.localeCompare(b.ko, "ko")), G = {};
+  if (!X.length) return `<p class="empty">아직 정리한 게 없어요.</p>`;
+  for (const x of X) if (x.ps.length) for (const q of x.ps) (G[q] ??= []).push(x); else (G[""] ??= []).push(x);
+  const K = Object.keys(G).sort((a, b) => !a - !b || G[b].length - G[a].length || byId[a].ko.localeCompare(byId[b].ko, "ko"));
+  return `<p class="hint bh">살 것 ${X.length}개를 파는 가게별로 묶었어요.</p>` + K.map(q => `<section class="bs">${q ? `<button class="shopbar" data-open="${esc(q)}">${badge(byId[q].cat, imOf(byId[q]))}<span class="tx"><b>${esc(byId[q].ko)}</b><span>${esc(byId[q].what)}</span></span><em>${G[q].length}개</em></button>` : `<div class="shopbar"><span class="badge">${ic("shop")}</span><span class="tx"><b>큰 마트</b><span>따룬파 같은 마트에서 팔아요</span></span><em>${G[q].length}개</em></div>`}<ul class="buy">${G[q].map(x => tile(x, true)).join("")}</ul></section>`).join("");
 }
 function drawAll() {
-  $("#v-all").innerHTML = `<div class="seg five" role="group" aria-label="보기 방식">${[["pick", "고르기"], ["shop", "가게"], ["list", "할 것"], ["buy", "살 것"], ["link", "링크"]].map(([k, t]) => `<button data-mode="${k}" aria-pressed="${mode === k}">${t}</button>`).join("")}</div>` + (mode === "pick" ? drawPick() : mode === "buy" ? drawBuy() : mode === "link"
+  $("#v-all").innerHTML = `<h1 class="cth">${CITY[city].name}<small>가게와 명소 ${all().length} · 살 것 ${Object.values(items).filter(x => x.cat === "shop").length}</small></h1><div class="seg five" role="group" aria-label="보기 방식">${[["pick", "고르기"], ["shop", "가게"], ["list", "할 것"], ["buy", "살 것"], ["link", "링크"]].map(([k, t]) => `<button data-mode="${k}" aria-pressed="${mode === k}">${t}</button>`).join("")}</div>` + (mode === "pick" ? drawPick() : mode === "buy" ? drawBuy() : mode === "link"
     ? `<div class="row from"><input id="lurl" type="url" inputmode="url" placeholder="링크 붙여넣기" aria-label="인스타나 유튜브 링크"><button class="b p" data-addlink>${ic("plus")}넣기</button></div><p class="hint">모아둔 뒤 채팅에서 "링크 정리해줘"라고 하면 돼요.</p><ul class="cards">${linkCards()}</ul>`
     : `<div class="row from"><input id="q" type="search" placeholder="국수, 커피, 향수" aria-label="검색" value="${esc(allQ)}"><button class="b p" data-add>${ic("plus")}추가</button></div><div class="chips"><button class="lv" data-only aria-pressed="${onlyLove}" aria-label="♥만 보기">${ic("all")}</button>${chips(allCat, "all")}</div>${mode === "shop" && allCat ? subChips() : ""}<ul class="cards">${allItems()}</ul>`) + (Store.cloud ? "" : `<p class="hint">미리보기라서 이 기기에만 저장돼요.</p>`);
 }
@@ -404,7 +420,7 @@ function draw() {
   if (!days.length || $("#app").hidden) return;
   const sc = $("#days").scrollLeft;
   $("#days").innerHTML = days.map((d, i) => `<button data-day="${i}" ${i === day ? 'aria-current="true"' : ""}><b>${i + 1}일차</b><span>${esc(planNew && (view === "plan" || focusId === NEW) ? names[i] || (nd[i].length ? nd[i].length + "곳" : "비어 있음") : d.title || (d.s.length ? d.s.length + "곳" : "비어 있음"))}</span></button>`).join("");
-  $("#city").innerHTML = Object.entries(CITY).map(([k, c]) => `<button data-city="${k}" aria-pressed="${k === city}">${c.name}</button>`).join(""); $("#days").scrollLeft = sc;
+  $("#city").innerHTML = Object.entries(CITY).map(([k, c]) => `<button data-city="${k}" aria-pressed="${k === city}">${c.name}</button>`).join(""); document.body.dataset.town = city; $("#days").hidden = view === "all"; $("#days").scrollLeft = sc;
   $("#tabs").innerHTML = TABS.map(([k, t]) => `<button data-v="${k}" ${view === k ? 'aria-current="page"' : ""}>${ic(k)}<span>${t}</span></button>`).join("");
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== "v-" + view);
   if (view === "map") { $("#mapcats").innerHTML = chips(mapCat, "map"); map.invalidateSize(); drawMap(); drawNow(); return; }
@@ -429,7 +445,7 @@ const drafting = () => planNew && (view === "plan" || focusId === NEW);
 function details(p, s) {
   const L = linksOf(p.id), d = (t, v) => v ? `<dt>${t}</dt><dd>${esc(v)}</dd>` : "", I = itemsAt(p.id);
   return `${p.why ? `<p class="why">${esc(p.why)}</p>` : ""}
-  ${I.length ? `<h3 class="sec">여기서 ${herePart(p.id)}</h3><div class="todo ${p.cat}">${I.map(x => `<div class="${got(x) ? "done" : ""}">${tick(x)}<button class="go" data-item="${esc(x.id)}">${x.im ? `<span class="th">${pic(imgUrl(x.im, 250))}</span>` : ""}<span class="tx"><b>${esc(x.ko)}</b><span>${esc(x.price || x.zh || "")}</span></span></button>${heart("i_" + x.id)}</div>`).join("")}</div>` : ""}
+  ${I.length ? `<h3 class="sec">여기서 ${herePart(p.id)} ${I.length}</h3><ul class="buy in">${I.map(x => tile(x, true)).join("")}</ul>` : ""}
   ${p.order && !I.length ? `<div class="order"><small>${p.cat === "meal" || p.cat === "cafe" ? "이거 시켜요" : "이거 해요"}</small>${esc(p.order)}</div>` : ""}
   ${p.tip ? `<p class="tip">${esc(p.tip)}</p>` : ""}
   <dl>${d("일정", s && s.t)}${d("가격", p.price)}${d("영업", p.hours)}${d("예약", p.book)}${d("주소", p.addr)}${me ? d("거리", "여기서 " + fmt(dist(me, p.w))) : HOME ? d("거리", "숙소에서 직선 " + fmt(dist(HOME.w, p.w))) : ""}</dl>
@@ -457,10 +473,11 @@ function openItem(id) {
   const from = me || byId[cur()?.p]?.w, S = x.ps.map(p => ({ p: byId[p], pl: planOf(p), m: from ? dist(from, byId[p].w) : 0 })).sort((a, b) => !!b.pl - !!a.pl || a.m - b.m), k = "i_" + id;
   const L = Object.entries(links).filter(([, l]) => l && okUrl(l.url) && (l.is || []).includes(id));
   sheet(`<div class="hero"><span class="badge">${ic(x.cat)}</span><div><small>${VERB[x.cat][0]}</small><h2>${esc(x.ko)}</h2>${x.zh ? `<div class="zh" lang="zh">${esc(x.zh)}</div>` : ""}</div></div>
-  ${x.sh?.length ? `<div class="media ${x.sh.length > 1 ? "many" : ""}">${shotsOf(x).map(shotFig).join("")}</div>` : photo(x.im, x.cat !== "see")}${x.why ? `<p class="what">${esc(x.why)}</p>` : ""}
+  ${itemMedia(x)}${x.why ? `<p class="what">${esc(x.why)}</p>` : ""}
   <button class="love" data-love="${k}" aria-pressed="${loved(k)}">${ic("all")}${loveText(k)}</button>
   <dl>${x.price ? `<dt>가격</dt><dd>${esc(x.price)}</dd>` : ""}${x.au ? `<dt>호주</dt><dd>${esc(x.au)}</dd>` : ""}<dt>출처</dt><dd>${(x.src || []).filter(okUrl).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">글 ${i + 1}</a>`).join(" · ") || (x.mine ? `${esc(x.by || "우리")} 직접 추가` : "확인 전")}</dd></dl>
   <h3 class="sec">${VERB[x.cat][2]}</h3><div class="todo ${x.cat}">${S.map(({ p, pl, m }) => `<div><button class="go" data-open="${esc(p.id)}"><span class="tx"><b>${esc(p.ko)}</b><span>${pl ? `${pl.d + 1}일차 ${esc(pl.t || "")}` : "일정에 없음"}</span></span></button>${from && m > 0 ? `<div class="dist">${fmt(m)}</div>` : ""}</div>`).join("") || `<p class="hint">아직 못 정했어요.</p>`}</div>
+  ${S.map(({ p }) => [p, itemsAt(p.id).filter(y => y.id !== id)]).filter(([, a]) => a.length).slice(0, 3).map(([p, a]) => `<h3 class="sec">${esc(p.ko)}에서 같이 볼 것 ${a.length}</h3><ul class="buy strip">${a.map(y => tile(y, true)).join("")}</ul>`).join("")}
   ${L.length ? `<h3 class="sec">나온 링크</h3><div class="todo">${L.map(([i, l]) => linkRow(i, l)).join("")}</div>` : ""}
   <div class="row">${S.length ? `<button class="b p w" data-showon="i:${esc(id)}">${ic("map")}지도에서 보기</button>` : ""}${x.cat === "shop" ? `<button class="b ok w" data-tick="${esc(id)}">${ic("check")}${got(x) ? "표시 지우기" : VERB[x.cat][1]}</button>` : ""}</div>
   ${x.mine ? `<div class="mini"><button data-delitem="${esc(id)}">목록에서 지우기</button></div>` : ""}`, x.cat);
