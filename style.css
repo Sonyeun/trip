@@ -112,3 +112,4 @@ form>label{margin-top:14px}#days button{padding:5px 8px;min-width:78px}
 #now.pill .b{border-radius:22px;padding:0 20px;box-shadow:0 3px 12px #22282d33;white-space:nowrap}
 #now>.x{position:absolute;top:6px;right:6px}#now .nowtop{padding-right:44px}
 .mini a{color:var(--sub);font-size:14px}
+.tip{margin:12px 2px 0;line-height:1.6}

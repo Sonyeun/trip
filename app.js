@@ -52,18 +52,26 @@ const upd = (patch, d = day) => Store.update("day" + d, patch);
 const uid = () => "x" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 /* ---------- 고덕지도 ---------- */
-const searchUrl = p => `https://uri.amap.com/search?keyword=${encodeURIComponent(p.zh || p.ko)}&city=${encodeURIComponent("上海")}&src=trip&callnative=1`;
-const navUrl = p => `https://uri.amap.com/navigation?to=${p.lng.toFixed(6)},${p.lat.toFixed(6)},${encodeURIComponent(p.ko.replace(/,/g, " "))}&mode=${me && dist(me, p.w) > 1500 ? "bus" : "walk"}&src=trip&callnative=1`;
 const amapLink = u => { try { const h = new URL(u); return h.protocol === "https:" && /(^|\.)(amap|gaode)\.com$/.test(h.hostname) ? h.href : ""; } catch { return ""; } };
 // 폰에서는 고덕지도 앱을 바로 연다. 안드로이드는 앱이 없으면 웹으로 넘어가고, 아이폰은 아래 웹 링크로 연다.
 const UA = navigator.userAgent, IOS = /iPhone|iPad|iPod/.test(UA) || (/Mac/.test(UA) && navigator.maxTouchPoints > 1), DROID = /Android/.test(UA);
 const app = (ios, droid, web) => IOS ? "iosamap://" + ios : DROID ? `intent://${droid[1]}#Intent;scheme=${droid[0]};S.browser_fallback_url=${encodeURIComponent(web)};end` : web;
 const E = encodeURIComponent;
-const viewApp = p => { const q = `poi?sourceApplication=trip&keywords=${E(p.zh || p.ko)}&dev=0`; return app(q, ["androidamap", q], searchUrl(p)); };
-const navApp = p => { const q = `sourceApplication=trip&dlat=${p.lat.toFixed(6)}&dlon=${p.lng.toFixed(6)}&dname=${E(p.zh || p.ko)}&dev=0&t=${me && dist(me, p.w) > 1500 ? 1 : 2}`; return app("path?" + q, ["amapuri", "route/plan/?" + q], navUrl(p)); };
-const A = (u, t, c) => `<a class="b ${c}" href="${esc(u)}" ${u.startsWith("http") ? 'target="_blank"' : ""} rel="noopener">${ic("map")}${t}</a>`;
-const amapView = (p, c = "") => { const l = amapLink(p.link); return l ? A(l, "고덕지도에서 보기", c) : p.zh ? A(viewApp(p), "고덕지도에서 보기", c) : ""; };
-const amapBtn = (p, c = "") => p.approx && (p.zh || amapLink(p.link)) ? amapView(p, "p " + c) : A(navApp(p), "고덕지도로 길 찾기", "p " + c);
+// 핀이 정확하면 좌표로 바로 표시하고, 대략이면 그 근처(약 1.5km)에서 이름으로 찾는다. 범위를 안 주면 지금 있는 도시에서 찾아 상하이 가게가 안 나온다.
+const keyword = p => { const z = (p.zh || p.ko).replace(/[(（].*?[)）]/g, "").trim(); return /[\u4e00-\u9fff]/.test(z) ? z.replace(/[A-Za-z&.é]+/g, " ").replace(/\s+/g, " ").trim() : z; };
+const byName = p => p.approx && p.zh;
+function amapUrl(p) {
+  const n = E(keyword(p)), la = p.lat, ln = p.lng, r = .015;
+  if (byName(p)) {
+    const box = `lat1=${(la - r).toFixed(6)}&lon1=${(ln - r).toFixed(6)}&lat2=${(la + r).toFixed(6)}&lon2=${(ln + r).toFixed(6)}&dev=0`;
+    return app(`poi?sourceApplication=trip&name=${n}&${box}`, ["androidamap", `poi?sourceApplication=trip&keywords=${n}&${box}`], webUrl(p));
+  }
+  const q = `viewMap?sourceApplication=trip&poiname=${n}&lat=${la.toFixed(6)}&lon=${ln.toFixed(6)}&dev=0`;
+  return app(q, ["androidamap", q], webUrl(p));
+}
+const webUrl = p => byName(p) ? `https://uri.amap.com/search?keyword=${E(keyword(p))}&center=${p.lng.toFixed(6)},${p.lat.toFixed(6)}&city=310000&src=trip&callnative=1` : `https://uri.amap.com/marker?position=${p.lng.toFixed(6)},${p.lat.toFixed(6)}&name=${E(keyword(p))}&src=trip&coordinate=gaode&callnative=1`;
+const amapBtn = (p, c = "") => { const u = amapLink(p.link) || amapUrl(p); return `<a class="b p ${c}" href="${esc(u)}" ${u.startsWith("http") ? 'target="_blank"' : ""} rel="noopener">${ic("map")}고덕지도에서 보기</a>`; };
+const photoUrl = p => `https://www.bing.com/images/search?q=${E("上海 " + keyword(p) + " " + ((p.order || "").match(/[\u4e00-\u9fff]{2,}/) || [""])[0])}`;
 // 고덕지도 공유 글에서 링크, 이름, 주소, 좌표를 뽑는다. 짧은 링크(surl)는 좌표가 없어서 위치를 직접 정해야 한다.
 function parseShare(text) {
   const out = { link: "", name: "", addr: "", pos: null };
@@ -192,10 +200,11 @@ function openPlace(id, k) {
   sheet(`<div class="hero"><span class="badge">${ic(p.cat)}</span><div><small>${s ? `${i + 1}번째 · ` : ""}${esc(p.sub || CATS[p.cat])}</small><h2>${esc(p.ko)}</h2>${p.zh ? `<div class="zh" lang="zh">${esc(p.zh)}</div>` : ""}</div></div>
   <p class="what">${esc(p.what)}</p>
   ${p.order ? `<div class="order"><small>${p.cat === "meal" || p.cat === "cafe" ? "이거 시켜요" : "이거 해요"}</small>${esc(p.order)}</div>` : ""}
+  ${p.tip ? `<p class="tip">${esc(p.tip)}</p>` : ""}
   <dl>${d("일정", s && s.t)}${d("영업", p.hours)}${d("주소", p.addr)}${me ? d("거리", "여기서 " + fmt(dist(me, p.w))) : ""}</dl>
-  ${p.approx ? `<p class="warn">핀 위치는 대략이에요. 고덕지도에서 이름으로 찾아가세요.</p>` : ""}
-  <div class="row">${amapBtn(p, "w")}${p.approx ? "" : amapView(p, "w")}${p.zh ? `<button class="b" data-show="${esc(p.id)}">중국어 크게 보기</button>` : ""}${s ? `<button class="b ok" data-done="${s.k}">${ic("check")}${s.done ? "완료 취소" : "다녀왔어요"}</button>` : `<button class="b ok" data-ins="${esc(p.id)}">${ic("plus")}일정에 넣기</button>`}</div>
-  <div class="row">${s && p.cat === "meal" ? `<button class="b" data-swap="${s.k}">다른 거 먹을래</button>` : ""}<button class="b" data-nearof="${esc(p.id)}">이 근처 보기</button></div>${IOS ? `<div class="mini"><a href="${esc(p.approx ? searchUrl(p) : navUrl(p))}" target="_blank" rel="noopener">앱이 안 열리면 웹으로 보기</a></div>` : ""}
+  ${p.approx ? `<p class="warn">핀 위치는 대략이에요. 고덕지도가 근처에서 이름으로 찾아줘요.</p>` : ""}
+  <div class="row">${amapBtn(p, "w")}${p.zh ? `<button class="b" data-show="${esc(p.id)}">중국어 크게 보기</button>` : ""}${s ? `<button class="b ok" data-done="${s.k}">${ic("check")}${s.done ? "완료 취소" : "다녀왔어요"}</button>` : `<button class="b ok" data-ins="${esc(p.id)}">${ic("plus")}일정에 넣기</button>`}</div>
+  <div class="row">${s && p.cat === "meal" ? `<button class="b" data-swap="${s.k}">다른 거 먹을래</button>` : ""}<button class="b" data-nearof="${esc(p.id)}">이 근처 보기</button><a class="b" href="${esc(photoUrl(p))}" target="_blank" rel="noopener">사진 보기</a></div>${IOS ? `<div class="mini"><a href="${esc(webUrl(p))}" target="_blank" rel="noopener">앱이 안 열리면 웹으로 보기</a></div>` : ""}
   ${s ? `<div class="mini"><button data-mv="-1" data-k="${s.k}">앞으로</button><button data-mv="1" data-k="${s.k}">뒤로</button><button data-rm="${s.k}">일정에서 빼기</button></div>` : p.mine ? `<div class="mini"><button data-del="${esc(p.id)}">이 장소 지우기</button></div>` : ""}`, p.cat);
 }
 function openShow(id) {
