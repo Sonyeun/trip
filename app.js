@@ -457,7 +457,7 @@ function drawNear() {
   const L0 = from ? nearList(from, nearCat, base && base.id) : [];
   $("#v-near").innerHTML = `${bk(`data-v="map"`, "지도")}<div class="top"><h1>${base ? esc(base.ko) + " 근처" : "지금 내 근처"}</h1></div>
   <div class="row from">${me ? `<button class="b ${nearFrom ? "" : "p"}" data-frome>${ic("near")}내 위치</button>` : `<button class="b p" data-gps>${ic("near")}내 위치로 찾기</button>`}<select id="from" aria-label="기준 장소"><option value="">일정에서 고르기</option>${HOME ? `<option value="hotel" ${nearFrom === "hotel" ? "selected" : ""}>숙소</option>` : ""}${today().map((x, i) => `<option value="${esc(x.p)}" ${nearFrom === x.p ? "selected" : ""}>${i + 1}. ${esc(byId[x.p].ko)}</option>`).join("")}</select></div>
-  ${geoErr ? `<p class="hint">${esc(geoErr)}</p>` : ""}${me || APP ? `<label class="al"><span><b>가까워지면 알려주기</b><small>${APP ? "걸어서 3분 안이면 떠요" : "이 사이트를 켜 둔 동안 걸어서 3분 안이면 떠요"}</small></span><select id="alsel" aria-label="가까워지면 알려주기">${Object.entries(AL).map(([k, t]) => `<option value="${k}" ${alMode === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>${APP && alMode !== "off" ? `<button class="b w ${appOn ? "ok" : "p"}" data-appon="${appOn ? 0 : 1}">${appOn ? "화면이 꺼져도 알려주는 중. 끄기" : "화면이 꺼져 있어도 알림 받기"}</button>` : ""}` : ""}<div class="chips">${chips(nearCat, "near")}</div>${nearRows(L0, !base)}`;
+  ${geoErr ? `<p class="hint">${esc(geoErr)}</p>` : ""}${me || APP ? `<label class="al"><span><b>가까워지면 알려주기</b><small>${APP ? "이 거리 안에 들어오면 떠요" : "이 사이트를 켜 둔 동안 떠요"}</small></span><select id="alsel" aria-label="가까워지면 알려주기">${Object.entries(AL).map(([k, t]) => `<option value="${k}" ${alMode === k ? "selected" : ""}>${t}</option>`).join("")}</select>${alMode === "off" ? "" : `<select id="almin" aria-label="알려줄 거리">${ALM.map(n => `<option value="${n}" ${alMin === n ? "selected" : ""}>걸어서 ${n}분</option>`).join("")}</select>`}</label>${APP && alMode !== "off" && appVer < 2 ? `<p class="hint">화면이 꺼져 있을 때는 아직 걸어서 3분 안에서만 알려줘요.</p>` : ""}${APP && alMode !== "off" ? `<button class="b w ${appOn ? "ok" : "p"}" data-appon="${appOn ? 0 : 1}">${appOn ? "화면이 꺼져도 알려주는 중. 끄기" : "화면이 꺼져 있어도 알림 받기"}</button>` : ""}` : ""}<div class="chips">${chips(nearCat, "near")}</div>${nearRows(L0, !base)}`;
 }
 const KO = Object.keys(CATS);
 // mode: ""이면 목록, "pick"이면 한 장씩. part: 고른 종류 안에서 "p" 가게, "i" 살 것·먹을 것·볼 것
@@ -742,14 +742,15 @@ function savePlace(f, w) {
 
 /* ---------- 가까워지면 알려주기 ----------
    사이트가 화면에 떠 있을 때만 된다. 웹사이트는 화면이 꺼지거나 다른 앱을 쓰는 동안 위치를 받지 못한다. */
-let alMode = "love", alAt = 0, alSeen = new Set(); const AL = { love: "♥한 곳만", all: "저장한 곳 전부", off: "끄기" };
+let alMode = "love", alAt = 0, alSeen = new Set(); const AL = { love: "♥한 곳만", all: "저장한 곳 전부", off: "끄기" }, ALM = [3, 5, 10, 15, 20]; let alMin = 10; const alDist = () => Math.round(alMin * 75 / 1.3);
+try { const n = +localStorage.getItem("ourtrip-alert-min"); if (ALM.includes(n)) alMin = n; } catch {}
 try { alMode = AL[localStorage.getItem("ourtrip-alert")] ? localStorage.getItem("ourtrip-alert") : "love"; alSeen = new Set(JSON.parse(localStorage.getItem("ourtrip-alert-seen") || "[]")); } catch {}
 const ymd = t => `${t.getFullYear()}-${t.getMonth() + 1}-${t.getDate()}`;
 function nearPing(acc) {
   if (alMode === "off" || acc > 100 || !me || document.hidden || $("#app").hidden) return;
   const now = Date.now(), k = ymd(new Date()); if (now - alAt < 180000) return;
   const done = new Set(days.flatMap(d => d.s.filter(s => s.done).map(s => s.p)));
-  const L = all().filter(p => !p.approx && !done.has(p.id) && !alSeen.has(k + p.id) && (alMode === "all" || loved("p_" + p.id) || itemsAt(p.id).some(x => loved("i_" + x.id))) && openNow(p.hours)?.on !== false).map(p => [dist(me, p.w), p]).filter(([d]) => d <= 150).sort((a, b) => a[0] - b[0]);
+  const L = all().filter(p => !p.approx && !done.has(p.id) && !alSeen.has(k + p.id) && (alMode === "all" || loved("p_" + p.id) || itemsAt(p.id).some(x => loved("i_" + x.id))) && openNow(p.hours)?.on !== false).map(p => [dist(me, p.w), p]).filter(([d]) => d <= alDist()).sort((a, b) => a[0] - b[0]);
   if (!L.length) return;
   alAt = now; alSeen = new Set([...alSeen].filter(x => x.startsWith(k))); L.forEach(([, p]) => alSeen.add(k + p.id)); toApp({ type: "seen", ids: L.map(([, p]) => p.id) }); try { localStorage.setItem("ourtrip-alert-seen", JSON.stringify([...alSeen])); } catch {}
   const e = $("#ping"), eat = p => itemsAt(p.id).filter(x => !x.g).slice(0, 2).map(x => x.ko).join(", ");
@@ -758,7 +759,7 @@ function nearPing(acc) {
 }
 /* ---------- 안드로이드 앱 ----------
    앱은 이 사이트를 그대로 열고, 화면이 꺼져 있을 때의 알림만 더한다. 앱이 window.tripApp을 이 사이트에만 넣어 준다. */
-const APP = window.tripApp || null; let appOn = false;
+const APP = window.tripApp || null; let appOn = false, appVer = 1;
 const toApp = o => APP?.postMessage(JSON.stringify(o));
 function appPlaces() {
   if (!APP || !ORG.places) return; clearTimeout(appPlaces.h);
@@ -768,10 +769,10 @@ function appPlaces() {
       const [la, ln] = geo(p.lat, p.lng, cityOf(p)), it = I.filter(x => (x.ps || []).includes(id));
       return { id, c: cityOf(p), n: p.ko, s: it.filter(x => !x.g).slice(0, 2).map(x => x.ko).join(", ") || p.what || "", la, ln, w: weekOf(p.hours), v: loved("p_" + id) || Object.entries(RAW.places.i || {}).some(([k, x]) => x?.ps?.includes(id) && loved("i_" + k)) };
     });
-    toApp({ type: "places", mode: alMode, list: L });
+    toApp({ type: "places", mode: alMode, near: alDist(), list: L });
   }, 800);
 }
-if (APP) APP.onmessage = e => { const m = JSON.parse(e.data); if (m.type === "state") { appOn = !!m.on; if (view === "near") draw(); if (m.err) toast(m.err); } else if (m.type === "open" && RAW.places?.p[m.id]) { const p = RAW.places.p[m.id], c = cityOf(p); if (c !== city) setCity(c); closeSheet(); openPlace(m.id); settle(); } else if (m.type === "saved") toast(m.ok ? "내려받기 폴더에 넣었어요" : "저장하지 못했어요"); };
+if (APP) APP.onmessage = e => { const m = JSON.parse(e.data); if (m.type === "state") { appOn = !!m.on; if (m.v) appVer = m.v; if (view === "near") draw(); if (m.err) toast(m.err); } else if (m.type === "open" && RAW.places?.p[m.id]) { const p = RAW.places.p[m.id], c = cityOf(p); if (c !== city) setCity(c); closeSheet(); openPlace(m.id); settle(); } else if (m.type === "saved") toast(m.ok ? "내려받기 폴더에 넣었어요" : "저장하지 못했어요"); };
 /* ---------- GPS ---------- */
 function nearCount() { const n = me ? all().filter(p => walk(dist(me, p.w)) <= 10).length : 0; $("#nearbtn span").textContent = n ? `10분 안에 ${n}곳` : "이 근처"; }
 // 여행 중이고 위치를 이미 허용했으면, 열자마자 내 위치부터 찾는다.
@@ -790,7 +791,7 @@ function gps() {
     if (!meMk) { meAcc = L.circle(me, { radius: 1, weight: 0, fillColor: "#2f80ed", fillOpacity: .14, interactive: false }).addTo(map); meMk = L.marker(me, { icon: L.divIcon({ className: "", html: '<div class="me"></div>', iconSize: [22, 22] }), zIndexOffset: 5000, interactive: false }).addTo(map); }
     meMk.setLatLng(me); meAcc.setLatLng(me).setRadius(g.coords.accuracy);
     if (follow && view === "map") first ? map.setView(me, 16) : map.panTo(me);
-    if (first || Date.now() - last > 5000) { last = Date.now(); if (view === "map") drawNow(); if (view === "near" && !["from", "alsel"].includes(document.activeElement?.id)) draw(); }
+    if (first || Date.now() - last > 5000) { last = Date.now(); if (view === "map") drawNow(); if (view === "near" && !["from", "alsel", "almin"].includes(document.activeElement?.id)) draw(); }
   }, e => {
     if (me && e.code !== 1) return; // 걷다가 잠깐 끊긴 것은 알리지 않는다
     geoErr = e.code === 1 ? "위치 권한이 꺼져 있어요. 브라우저 설정에서 이 사이트의 위치를 허용해 주세요." : "위치를 찾지 못했어요. 밖에서 다시 눌러 주세요.";
@@ -901,6 +902,7 @@ document.addEventListener("click", ev => {
 document.addEventListener("change", e => {
   if (e.target.id === "nname") patchP({ ["nt." + days[day].id]: e.target.value.trim() });
   if (e.target.id === "nt") setTime(e.target.dataset.k, e.target.value);
+  if (e.target.id === "almin") { alMin = +e.target.value; alAt = 0; try { localStorage.setItem("ourtrip-alert-min", alMin); } catch {} e.target.blur(); appPlaces(); draw(); }
   if (e.target.id === "alsel") { alMode = e.target.value; alAt = 0; try { localStorage.setItem("ourtrip-alert", alMode); } catch {} e.target.blur(); appPlaces(); if (APP && alMode === "off") toApp({ type: "alert", on: false }); draw(); }
   if (e.target.id === "from") { nearFrom = e.target.value; e.target.blur(); draw(); }
 });
