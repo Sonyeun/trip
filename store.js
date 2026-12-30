@@ -8,7 +8,7 @@ const Store = (() => {
   const load = src => new Promise((ok, no) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s); });
   const readKey = t => { const q = new URLSearchParams(String(t).split("#").pop().trim()), k = q.get("k") || ""; return /^[A-Za-z0-9]{20,64}$/.test(k) ? { k, n: (q.get("n") || "").slice(0, 10) } : {}; };
   const clone = o => JSON.parse(JSON.stringify(o));
-  const seedDocs = d => { const o = { places: { p: d.places.p, i: d.places.i || {}, w: Object.fromEntries((d.hearts || []).map(k => [k, { pre: true }])), c: {}, l: Object.fromEntries(Object.entries(d.links || {}).filter(([, l]) => l.id).map(([u, l]) => [l.id, { url: u, ...l }])), v: {}, alt: d.alt || {}, trip: d.trip || {}, rev: d.rev || 0 } }; d.days.forEach((x, i) => o["day" + i] = { title: x.title || "", s: x.s, base: x.base, city: x.city || "sha", ...(x.date ? { date: x.date } : {}) }); return o; };
+  const seedDocs = d => { const o = { places: { p: d.places.p, i: d.places.i || {}, w: Object.fromEntries((d.hearts || []).map(k => [k, { pre: true }])), c: {}, l: Object.fromEntries(Object.entries(d.links || {}).filter(([, l]) => l.id).map(([u, l]) => [l.id, { url: u, ...l }])), v: {}, alt: d.alt || {}, trip: d.trip || {}, m: d.memo || {}, rev: d.rev || 0 } }; d.days.forEach((x, i) => o["day" + i] = { title: x.title || "", s: x.s, base: x.base, city: x.city || "sha", ...(x.date ? { date: x.date } : {}) }); return o; };
   const validSeed = d => d && d.v === 2 && d.places && d.places.p && Array.isArray(d.days) && d.days.length > 0;
 
   function patchLocal(id, patch) {
@@ -28,14 +28,15 @@ const Store = (() => {
     const d = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, k, b.slice(12))));
     if (!validSeed(d)) throw 0; return d;
   }
-  // 인스타 장면 사진도 plan.bin처럼 잠가 둔다. 볼 때 풀어서 이 기기 안에서만 보여준다.
-  let sk = null; const shots = {};
-  const shot = id => shots[id] ||= (async () => {
-    if (!/^[0-9a-f]{16}$/.test(id) || !planKey) throw 0;
+  // 사진(img/)과 예약 서류(doc/, 이름이 d-로 시작)도 plan.bin처럼 잠가 둔다. 볼 때 풀어서 이 기기 안에서만 보여준다.
+  let sk = null; const shots = {}, files = {};
+  const file = (id, type) => files[id] ||= (async () => {
+    if (!/^(d-)?[0-9a-f]{16}$/.test(id) || !planKey) throw 0;
     sk ||= crypto.subtle.digest("SHA-256", new TextEncoder().encode("plan:" + planKey)).then(h => crypto.subtle.importKey("raw", h, "AES-GCM", false, ["decrypt"]));
-    const r = await fetch(`img/${id}.bin`); if (!r.ok) throw 0; const b = new Uint8Array(await r.arrayBuffer());
-    return URL.createObjectURL(new Blob([await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, await sk, b.slice(12))], { type: "image/webp" }));
-  })().catch(e => { delete shots[id]; throw e; });
+    const r = await fetch(`${id[1] === "-" ? "doc" : "img"}/${id}.bin`); if (!r.ok) throw 0; const b = new Uint8Array(await r.arrayBuffer());
+    return new Blob([await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, await sk, b.slice(12))], { type });
+  })().catch(e => { delete files[id]; throw e; });
+  const shot = id => shots[id] ||= file(id, "image/webp").then(b => { delete files[id]; return URL.createObjectURL(b); }).catch(e => { delete shots[id]; throw e; });
   // 서버에 있는 최신 내용과 견준 뒤에만 고친다. 오래된 저장본으로 상대방이 바꾼 것을 덮지 않기 위해서다.
   async function syncPlan(key) {
     let plan; try { plan = await readPlan(key); } catch { return docs.places ? 0 : onState("offline"); }
@@ -87,7 +88,7 @@ const Store = (() => {
   };
   const impl = window.FIREBASE ? Cloud : Local;
   return {
-    cloud: !!window.FIREBASE, validSeed, get who() { return me; }, shot,
+    cloud: !!window.FIREBASE, validSeed, get who() { return me; }, shot, file,
     start(h) { onData = h.data; onState = h.state; onError = h.error; onPlan = h.plan; return impl.start(); },
     update: (id, p) => impl.update(id, p), create: (id, o) => impl.create(id, o), seed: d => impl.seed(d), readKey,
   };
