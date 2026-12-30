@@ -948,8 +948,9 @@ function warnList() {
   const at = RAW.places?.p || {}, G = {}, row = w => { const D = w.d !== undefined && RAW["day" + w.d]; return `<li><span>${D && w.d !== 13 ? `<b>${dlab(D.date)}</b> ` : ""}${esc(w.t)}</span>${rm ? rx("w", w.id) : ""}</li>`; };
   const g = w => w.d === 13 ? "집에 오는 날" : w.d !== undefined ? CITY[w.d < 4 ? "sha" : w.d < 9 ? "bne" : "gc"].name : w.p && at[w.p] ? CITY[cityOf(at[w.p])].name : "늘 알아둘 것";
   const K = warns().filter(w => w.k === "pack").sort((a, b) => a.d - b.d), pack = K.length ? `<section class="warns pack"><h2>그날 챙길 것</h2><ul>${K.map(w => { const D = RAW["day" + w.d]; return `<li><span>${D ? `<b>${dlab(D.date)}</b> ` : ""}${esc(w.t)}</span>${rm ? rx("w", w.id) : ""}</li>`; }).join("")}</ul></section>` : "";
-  warns().filter(w => w.k !== "pack").sort((a, b) => (a.d ?? 99) - (b.d ?? 99)).forEach(w => (G[g(w)] ??= []).push(w));
-  return pack + ["늘 알아둘 것", ...Object.values(CITY).map(c => c.name), "집에 오는 날"].filter(k => G[k]).map((k, i) => `<section class="warns all">${i ? "" : "<h2>주의할 것</h2>"}<h3>${esc(k)}</h3><ul>${G[k].map(row).join("")}</ul></section>`).join("");
+  const V = warns().filter(w => w.k === "move"), move = V.length ? `<section class="warns pack"><h2>이동하는 법</h2>${Object.entries(CITY).map(([c, n]) => { const L = V.filter(w => w.c === c); return L.length ? `<h3>${esc(n.name)}</h3><ul>${L.map(w => `<li><span>${esc(w.t)}</span>${rm ? rx("w", w.id) : ""}</li>`).join("")}</ul>` : ""; }).join("")}</section>` : "";
+  warns().filter(w => !w.k).sort((a, b) => (a.d ?? 99) - (b.d ?? 99)).forEach(w => (G[g(w)] ??= []).push(w));
+  return move + pack + ["늘 알아둘 것", ...Object.values(CITY).map(c => c.name), "집에 오는 날"].filter(k => G[k]).map((k, i) => `<section class="warns all">${i ? "" : "<h2>주의할 것</h2>"}<h3>${esc(k)}</h3><ul>${G[k].map(row).join("")}</ul></section>`).join("");
 }
 // 앞으로 쓸 돈: 이미 낸 것은 뺀 어림값
 const moneyBox = () => { const m = trip().money; return m ? `<section class="money"><h2>앞으로 쓸 돈 <b>${esc(m.sum)}</b></h2><p>${esc(m.sub)}</p><ul>${Object.values(m.rows).map(r => `<li><span>${esc(r.a)}${r.m ? `<small>${esc(r.m)}</small>` : ""}</span><b>${esc(r.v)}</b></li>`).join("")}</ul><p>${esc(m.note)}</p></section>` : ""; };
