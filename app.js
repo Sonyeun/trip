@@ -65,7 +65,8 @@ function setData(org) {
   }
   items = {}; W = docs.places.w || {}; C = docs.places.c || {}; links = {};
   for (const [id, x] of Object.entries(docs.places.i || {})) if (x && CATS[x.cat] && cityOf(x) === city) items[id] = { ...x, id, im: x.sh?.length ? { sh: shotsOf(x)[0][0] } : x.im, ps: (x.ps || []).filter(p => byId[p]) };
-  for (const [id, l] of Object.entries(docs.places.l || {})) if (l && (l.city ? l.city === city : l.st !== "ok" || city === "sha")) links[id] = l;
+  const read = new Set(Object.values(docs.places.l || {}).filter(l => l?.st === "ok").map(l => igId(l.url) || ytId(l.url)).filter(Boolean)); // 정리가 끝난 글을 넣어 둔 "정리 전" 링크는 숨긴다
+  for (const [id, l] of Object.entries(docs.places.l || {})) if (l && !(l.st !== "ok" && read.has(igId(l.url) || ytId(l.url))) && (l.city ? l.city === city : l.st !== "ok" || city === "sha")) links[id] = l;
   days = [];
   for (let i = 0; docs["day" + i]; i++) {
     const d = docs["day" + i]; if (cityOf(d) !== city) continue;
