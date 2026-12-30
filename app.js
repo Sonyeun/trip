@@ -76,7 +76,7 @@ function setData(org) {
   for (const [k, x] of Object.entries(docs.places.n || {})) { const i = x ? days.findIndex(d => d.id === x.d) : -1; if (i >= 0 && byId[x.p]) nd[i].push({ k, ...x }); }
   nd.forEach(a => a.sort((a, b) => a.o - b.o || (a.k < b.k ? -1 : 1)));
   if (!days[day]) day = 0;
-  draw(); reopen(); if (!setData.once) { setData.once = true; fitDay(); settle(); setTimeout(prefetch, 3000); }
+  draw(); reopen(); if (!setData.once) { setData.once = true; fitDay(); settle(); setTimeout(prefetch, 3000); autoGps(); }
 }
 function setCity(c) {
   if (!CITY[c] || c === city) return;
@@ -414,6 +414,32 @@ function drawPlan() {
       return `<li class="${p.cat} ${s.done ? "done" : ""} ${i === c ? "cur" : ""}"><button class="time tb" data-when="${s.k}" aria-label="${esc(p.ko)} 시간 바꾸기">${esc(s.t || "시간")}</button><div class="dot">${s.done ? ic("check") : i + 1}</div><div class="card"><button class="go" data-open="${esc(p.id)}" data-k="${s.k}"><span class="tx">${i === c ? "<small>다음은 여기</small>" : ""}<b>${esc(p.ko)}</b><span>${esc(p.what)}</span>${s.m ? `<em>${esc(s.m)}</em>` : ""}${docsOf(p.id).length ? `<i class="tk">${ic("data")}예약 서류 있음</i>` : ""}${itemsAt(p.id).filter(x => loved("i_" + x.id)).map(x => `<i class="want ${got(x) ? "ok" : ""}">${ic(got(x) ? "check" : "all")}${esc(x.ko)}</i>`).join("")}${s.by ? `<i>${esc(s.by)} 추가</i>` : ""}</span></button>${rm ? `<button class="rx" data-rm="${s.k}" aria-label="${esc(p.ko)} 일정에서 빼기">${ic("x")}</button>` : `<button class="chk" data-done="${s.k}" aria-label="${esc(p.ko)} 다녀왔어요" aria-pressed="${!!s.done}">${ic("check")}</button>`}</div>${d > 30 ? `<div class="leg">직선 ${fmt(d)}</div>` : ""}</li>`;
     }).join("") + `</ol><div class="row">${rm ? `<button class="b" data-rmday>이날 전부 빼기</button>` : `<button class="b" data-add>${ic("plus")}장소 추가</button>`}${changed() ? `<button class="b" data-reset>처음 일정으로</button>` : ""}</div>`;
 }
+// 영업시간 글을 읽어 지금 여는지 알아낸다. 조금이라도 모르는 말이 섞여 있으면 null(보여주지 않음).
+function openNow(h, now = new Date()) {
+  if (!h) return null; if (/^(24시간|늘 열려 있어요)$/.test(h)) return { on: true, t: "" };
+  const W = "월화수목금토일", D = "[월화수목금토일](?:~[월화수목금토일])?", T = "\\d{1,2}:\\d{2}~\\d{1,2}:\\d{2}", R = new RegExp(`^(?:(매일|평일|주말|${D}(?:·${D})*)\\s*)?((?:${T})(?:[,·]\\s*(?:${T}))*|쉼)(?:\\s*[,/]\\s*|$)`);
+  const days = Array.from({ length: 7 }, () => null); let x = h.replace(/새벽 |쯤$| \(입장 [\d:]+까지\)$/g, "").trim(), last = null;
+  while (x) {
+    const m = R.exec(x); if (!m) return null; x = x.slice(m[0].length);
+    let L = []; if (!m[1]) { if (last) L = last; else L = [0, 1, 2, 3, 4, 5, 6]; } else if (m[1] === "매일") L = [0, 1, 2, 3, 4, 5, 6]; else if (m[1] === "평일") L = [0, 1, 2, 3, 4]; else if (m[1] === "주말") L = [5, 6];
+    else for (const p of m[1].split("·")) { const [a, b] = p.split("~").map(c => W.indexOf(c)); if (b === undefined) L.push(a); else for (let i = a; ; i = (i + 1) % 7) { L.push(i); if (i === b) break; } }
+    last = L; for (const d of L) if (m[2] === "쉼") days[d] ??= []; else (days[d] ??= []).push(...m[2].match(new RegExp(T, "g")).map(t => t.split("~").map(v => +v.split(":")[0] * 60 + +v.split(":")[1])).map(([a, b]) => [a, b <= a ? b + 1440 : b]));
+  }
+  const d = (now.getDay() + 6) % 7, n = now.getHours() * 60 + now.getMinutes(), f = v => v === 1440 ? "24:00" : `${String(Math.floor(v / 60) % 24).padStart(2, "0")}:${String(v % 60).padStart(2, "0")}`;
+  const y = (days[(d + 6) % 7] || []).find(([, b]) => n + 1440 < b); if (y) return { on: true, t: f(y[1]) };
+  if (!days[d]?.length) return { on: false, rest: true }; const c = days[d].find(([a, b]) => n >= a && n < b); if (c) return { on: true, t: f(c[1]), soon: c[1] - n <= 30 };
+  const q = days[d].filter(([a]) => a > n).sort((a, b) => a[0] - b[0])[0]; return { on: false, t: q ? f(q[0]) : "" };
+}
+// 걷는 시간: 길은 직선보다 1.3배쯤 길고, 1분에 75m쯤 걷는다.
+const walk = m => Math.max(1, Math.round(m * 1.3 / 75));
+const STEP = [[5, "걸어서 5분 안"], [10, "걸어서 10분 안"], [20, "걸어서 20분 안"], [1e9, "더 먼 곳"]];
+function nearRows(L, live) {
+  const G = STEP.map(() => []); for (const x of L) G[STEP.findIndex(([n]) => walk(x[0]) <= n)].push(x);
+  return G.map((A, i) => A.length ? `<h2 class="sec ng">${STEP[i][1]} <small>${A.length}</small></h2><ul class="cards">${A.map(([d, p]) => {
+    const o = live ? openNow(p.hours) : null, w = planOf(p.id), t = !o ? "" : o.on ? !o.t ? "늘 열려 있어요" : `${o.soon ? "곧 닫아요. " : ""}${o.t}까지` : o.t ? `지금 닫힘, ${o.t}에 열어요` : o.rest ? "오늘은 쉬어요" : "오늘은 끝났어요";
+    const eat = itemsAt(p.id).filter(x => !x.g).slice(0, 3).map(x => x.ko).join(", ");
+    return `<li class="card ${p.cat}"><button class="go" data-open="${esc(p.id)}">${badge(p.cat, imOf(p))}<span class="tx"><b>${esc(p.ko)}</b><span>${esc(p.what)}</span>${eat ? `<span class="eat">${esc(eat)}</span>` : ""}${t ? `<i class="op ${o.on ? o.soon ? "soon" : "" : "off"}">${esc(t)}${p.ck ? "" : " (확인 전)"}</i>` : ""}<i class="kd">${esc(kind(p))}</i>${w ? `<i class="kd by">${dn(w.d)} 일정</i>` : ""}</span></button><div class="dist"><small>${p.approx ? "대략" : "걸어서"}</small>${STEP[i][0] > 1e8 ? fmt(d) : walk(d) + "분"}</div>${heart("p_" + p.id)}</li>`; }).join("")}</ul>` : "").join("") || `<p class="empty">이 근처에는 저장한 곳이 없어요.</p>`;
+}
 const nearList = (from, cat, skip, n = 25) => all().filter(p => (!cat || p.cat === cat) && p.id !== skip).map(p => [dist(from, p.w), p]).sort((a, b) => a[0] - b[0]).slice(0, n);
 const far = d => `<div class="dist">${fmt(d)}</div>`;
 function drawNear() {
@@ -425,7 +451,7 @@ function drawNear() {
   const L0 = from ? nearList(from, nearCat, base && base.id) : [];
   $("#v-near").innerHTML = `${bk(`data-v="map"`, "지도")}<div class="top"><h1>${base ? esc(base.ko) + " 근처" : "지금 내 근처"}</h1></div>
   <div class="row from">${me ? `<button class="b ${nearFrom ? "" : "p"}" data-frome>${ic("near")}내 위치</button>` : `<button class="b p" data-gps>${ic("near")}내 위치로 찾기</button>`}<select id="from" aria-label="기준 장소"><option value="">일정에서 고르기</option>${HOME ? `<option value="hotel" ${nearFrom === "hotel" ? "selected" : ""}>숙소</option>` : ""}${today().map((x, i) => `<option value="${esc(x.p)}" ${nearFrom === x.p ? "selected" : ""}>${i + 1}. ${esc(byId[x.p].ko)}</option>`).join("")}</select></div>
-  ${geoErr ? `<p class="hint">${esc(geoErr)}</p>` : ""}<div class="chips">${chips(nearCat, "near")}</div><ul class="cards">${L0.map(([d, p]) => card(p, far(d) + heart("p_" + p.id))).join("")}</ul>`;
+  ${geoErr ? `<p class="hint">${esc(geoErr)}</p>` : ""}<div class="chips">${chips(nearCat, "near")}</div>${nearRows(L0, !base)}`;
 }
 const KO = Object.keys(CATS);
 // mode: ""이면 목록, "pick"이면 한 장씩. part: 고른 종류 안에서 "p" 가게, "i" 살 것·먹을 것·볼 것
@@ -709,6 +735,9 @@ function savePlace(f, w) {
 }
 
 /* ---------- GPS ---------- */
+function nearCount() { const n = me ? all().filter(p => walk(dist(me, p.w)) <= 10).length : 0; $("#nearbtn span").textContent = n ? `10분 안에 ${n}곳` : "이 근처"; }
+// 여행 중이고 위치를 이미 허용했으면, 열자마자 내 위치부터 찾는다.
+async function autoGps() { const t = new Date(), k = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; if (!days.some(d => d.date === k)) return; try { if ((await navigator.permissions.query({ name: "geolocation" })).state === "granted") gps(); } catch {} }
 function gps() {
   if (!navigator.geolocation) return toast("이 브라우저는 위치를 지원하지 않아요");
   follow = true; $("#locate").classList.add("on");
@@ -718,11 +747,14 @@ function gps() {
   let last = 0;
   watch = navigator.geolocation.watchPosition(g => {
     const first = !me; geoErr = ""; me = [g.coords.latitude, g.coords.longitude];
+    if (first) { const [c, m] = Object.entries(CITY).map(([k, v]) => [k, dist(me, v.at)]).sort((a, b) => a[1] - b[1])[0]; if (m < 60000 && c !== city) { setCity(c); follow = true; toast(`${CITY[c].name}에 있어서 ${CITY[c].name}로 바꿨어요`); } }
+    nearCount();
     if (!meMk) { meAcc = L.circle(me, { radius: 1, weight: 0, fillColor: "#2f80ed", fillOpacity: .14, interactive: false }).addTo(map); meMk = L.marker(me, { icon: L.divIcon({ className: "", html: '<div class="me"></div>', iconSize: [22, 22] }), zIndexOffset: 5000, interactive: false }).addTo(map); }
     meMk.setLatLng(me); meAcc.setLatLng(me).setRadius(g.coords.accuracy);
     if (follow && view === "map") first ? map.setView(me, 16) : map.panTo(me);
     if (first || Date.now() - last > 5000) { last = Date.now(); if (view === "map") drawNow(); if (view === "near" && document.activeElement?.id !== "from") draw(); }
   }, e => {
+    if (me && e.code !== 1) return; // 걷다가 잠깐 끊긴 것은 알리지 않는다
     geoErr = e.code === 1 ? "위치 권한이 꺼져 있어요. 브라우저 설정에서 이 사이트의 위치를 허용해 주세요." : "위치를 찾지 못했어요. 밖에서 다시 눌러 주세요.";
     toast(geoErr); if (e.code === 1 || !me) { navigator.geolocation.clearWatch(watch); watch = null; follow = false; $("#locate").classList.remove("on"); }
     if (view === "near") draw();
