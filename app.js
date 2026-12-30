@@ -50,7 +50,7 @@ function hideTrash(docs) {
   P.p = cut(P.p, "p"); P.l = cut(P.l, "l"); P.alt = cut(P.alt, "a"); P.m = cut(P.m, "m"); P.i = cut(P.i, "i"); P.td = cut(P.td, "b");
   for (const [id, p] of Object.entries(P.p)) if (p?.course) P.p[id] = { ...p, course: p.course.filter(x => !D.has(`c_${id}_${hash(x.split("|")[1])}`)) };
   for (const [id, x] of Object.entries(P.i)) { if (!x?.ps?.length) continue; const ps = x.ps.filter(q => P.p[q] && !D.has(`s_${id}_${q}`)); if (!ps.length) delete P.i[id]; else if (ps.length < x.ps.length) P.i[id] = { ...x, ps }; }
-  if (P.trip) P.trip = { ...P.trip, docs: (P.trip.docs || []).filter(d => !D.has("d_" + d.id)), book: (P.trip.book || []).filter(b => !D.has("b_" + b.id)) };
+  if (P.trip) P.trip = { ...P.trip, docs: (P.trip.docs || []).filter(d => !D.has("d_" + d.id)), book: (P.trip.book || []).filter(b => !D.has("b_" + b.id)), warn: (P.trip.warn || []).filter(w => !D.has("w_" + w.id)) };
   return { ...docs, places: P };
 }
 function setData(org) {
@@ -134,12 +134,12 @@ let rm = false, rmS = false;
 const rx = (k, id, p = "") => `<button class="rx" data-trash="${esc(k)}" data-id="${esc(id)}" data-in="${esc(p)}" aria-label="지우기">${ic("x")}</button>`, rxOn = (...a) => rm || rmS ? rx(...a) : "";
 const rmBtn = () => `<button class="b rmb" data-rmode aria-pressed="${rm}">${rm ? "끝내기" : "지우기"}</button>`;
 const rmBar = () => rm ? `<div class="rmbar"><span>지울 것의 ✕를 누르세요</span>${trashed().length ? `<button data-dseg="trash">지운 것 ${trashed().length}</button>` : ""}</div>` : "";
-const TK = { p: "가게·장소", i: "먹을 것·살 것", s: "이 가게의 메뉴", l: "글", a: "예비 일정", m: "메모", d: "예약 서류", b: "준비할 것", c: "디즈니 순서" };
+const TK = { p: "가게·장소", i: "먹을 것·살 것", s: "이 가게의 메뉴", l: "글", a: "예비 일정", m: "메모", d: "예약 서류", w: "주의할 것", b: "준비할 것", c: "디즈니 순서" };
 function trash(k, id, p) {
-  const P = RAW.places, o = k === "p" ? P.p[id] : k === "i" || k === "s" ? P.i[id] : k === "l" ? P.l[id] : k === "a" ? P.alt[id] : k === "m" ? P.m[id] : k === "d" ? docs().find(d => d.id === id) : k === "b" ? todos().find(b => b.id === id) : null;
+  const P = RAW.places, o = k === "p" ? P.p[id] : k === "i" || k === "s" ? P.i[id] : k === "l" ? P.l[id] : k === "a" ? P.alt[id] : k === "m" ? P.m[id] : k === "d" ? docs().find(d => d.id === id) : k === "b" ? todos().find(b => b.id === id) : k === "w" ? warns().find(w => w.id === id) : null;
   const c = k === "c" ? P.p[p].course.map(x => x.split("|")[1]).find(x => hash(x) === id) : "";
   if (!o && !c) return;
-  const n = String(c || (k === "s" ? `${o.ko} (${P.p[p].ko})` : k === "l" ? o.t || SITE(o.url) + " 링크" : k === "m" || k === "d" ? o.t : k === "a" ? o.title : k === "b" ? o.a : o.ko)).slice(0, 60), key = `${k}_${k === "c" ? p + "_" + id : k === "s" ? id + "_" + p : id}`;
+  const n = String(c || (k === "s" ? `${o.ko} (${P.p[p].ko})` : k === "l" ? o.t || SITE(o.url) + " 링크" : k === "m" || k === "d" || k === "w" ? o.t : k === "a" ? o.title : k === "b" ? o.a : o.ko)).slice(0, 60), key = `${k}_${k === "c" ? p + "_" + id : k === "s" ? id + "_" + p : id}`;
   if (!rmS) closeSheet();
   patchP({ ["x." + key]: { k, id, n, at: Date.now(), ...(p ? { p } : {}), ...(Store.who ? { by: Store.who } : {}), ...("pisalc".includes(k) ? { c: k === "c" ? cityOf(P.p[p]) : cityOf(o) } : {}) } });
   toast("지웠어요: " + n, () => patchP({ ["x." + key]: DEL }));
@@ -408,7 +408,7 @@ function drawPlan() {
   if (planNew) return drawNew();
   if (!today().length) { $("#v-plan").innerHTML = `<div class="top"><h1>${dn(day)}</h1></div>${planMore()}<p class="empty">아직 일정이 없어요.</p><div class="row"><button class="b p" data-pmode="new">직접 짜기</button><button class="b" data-v="all">갈 곳 고르기</button></div>${changed() ? `<div class="row"><button class="b" data-reset>처음 일정으로</button></div>` : ""}`; return; }
   const t = today(), n = t.filter(s => s.done).length, now = new Date(), live = n > 0 || days[day].date === `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`, c = live ? curIdx() : -1;
-  $("#v-plan").innerHTML = `<div class="top"><h1>${esc(days[day].title)}</h1>${live ? `<div class="bar" role="img" aria-label="${t.length}곳 중 ${n}곳 다녀옴"><i style="width:${n / t.length * 100}%"></i></div><p>${t.length}곳 중 ${n}곳 다녀왔어요</p>` : `<p>${t.length}곳${t[0].t && t.at(-1).t ? ` · ${esc(t[0].t)}~${esc(t.at(-1).t)}` : ""}</p>`}</div>${planMore()}<ol class="line">` +
+  $("#v-plan").innerHTML = `<div class="top"><h1>${esc(days[day].title)}</h1>${live ? `<div class="bar" role="img" aria-label="${t.length}곳 중 ${n}곳 다녀옴"><i style="width:${n / t.length * 100}%"></i></div><p>${t.length}곳 중 ${n}곳 다녀왔어요</p>` : `<p>${t.length}곳${t[0].t && t.at(-1).t ? ` · ${esc(t[0].t)}~${esc(t.at(-1).t)}` : ""}</p>`}</div>${planMore()}${dayWarn()}<ol class="line">` +
     t.map((s, i) => {
       const p = byId[s.p], q = t[i + 1] && byId[t[i + 1].p], d = q && dist(p.w, q.w);
       return `<li class="${p.cat} ${s.done ? "done" : ""} ${i === c ? "cur" : ""}"><button class="time tb" data-when="${s.k}" aria-label="${esc(p.ko)} 시간 바꾸기">${esc(s.t || "시간")}</button><div class="dot">${s.done ? ic("check") : i + 1}</div><div class="card"><button class="go" data-open="${esc(p.id)}" data-k="${s.k}"><span class="tx">${i === c ? "<small>다음은 여기</small>" : ""}<b>${esc(p.ko)}</b><span>${esc(p.what)}</span>${s.m ? `<em>${esc(s.m)}</em>` : ""}${docsOf(p.id).length ? `<i class="tk">${ic("data")}예약 서류 있음</i>` : ""}${itemsAt(p.id).filter(x => loved("i_" + x.id)).map(x => `<i class="want ${got(x) ? "ok" : ""}">${ic(got(x) ? "check" : "all")}${esc(x.ko)}</i>`).join("")}${s.by ? `<i>${esc(s.by)} 추가</i>` : ""}</span></button>${rm ? `<button class="rx" data-rm="${s.k}" aria-label="${esc(p.ko)} 일정에서 빼기">${ic("x")}</button>` : `<button class="chk" data-done="${s.k}" aria-label="${esc(p.ko)} 다녀왔어요" aria-pressed="${!!s.done}">${ic("check")}</button>`}</div>${d > 30 ? `<div class="leg">직선 ${fmt(d)}</div>` : ""}</li>`;
@@ -917,12 +917,20 @@ async function getFile(id, name, b) {
 // 서류는 미리 받아 둔다. 한 번 열어 본 폰에서는 인터넷이 없어도 입장권이 보인다.
 async function prefetch() { for (const d of docs()) for (const [i, t] of [...d.sh.map(x => [x, "image/webp"]), ...d.f.map(x => [x, "application/pdf"])]) { const k = i.split("|")[0]; try { await (t === "image/webp" ? Store.shot(k) : Store.file(k, t)); } catch {} } }
 const flyList = () => `<ul class="dl fly">${(trip().fly || []).map(f => `<li class="pl"><b>${esc(f.d)} ${esc(f.t)}</b><span>${esc(f.a)}, ${esc(f.m)}</span></li>`).join("")}</ul>`;
+// 주의할 것: 그날 일정 위에 보이고, '준비할 것' 아래에 모두 모인다.
+const warns = () => trip().warn || [];
+const dayWarn = () => { const W = warns().filter(w => w.d === undefined ? w.p && today().some(s => s.p === w.p) : w.d === days[day].id && (!w.p || today().some(s => s.p === w.p))); return W.length ? `<section class="warns"><h2>주의할 것</h2><ul>${W.map(w => `<li><span>${esc(w.t)}</span>${rm ? rx("w", w.id) : ""}</li>`).join("")}</ul></section>` : ""; };
+function warnList() {
+  const row = w => { const D = w.d !== undefined && RAW["day" + w.d]; return `<li><span>${D ? `<b>${dlab(D.date)}</b> ` : ""}${esc(w.t)}</span>${rm ? rx("w", w.id) : ""}</li>`; };
+  const W = [...warns()].sort((a, b) => (a.d ?? (a.p ? 99 : -1)) - (b.d ?? (b.p ? 99 : -1)));
+  return W.length ? `<section class="warns all"><h2>주의할 것</h2><ul>${W.map(row).join("")}</ul></section>` : "";
+}
 // 준비할 것: 미리 정리한 것(trip.book)과 직접 넣은 것(places.td). 메모는 places.tn[id]에 따로 둬서 새 자료가 들어와도 남는다.
 const todos = () => [...(trip().book || []), ...Object.entries(RAW.places?.td || {}).filter(([, x]) => x?.a).sort((a, b) => a[1].at - b[1].at).map(([id, x]) => ({ ...x, id, mine: true }))], tnote = id => RAW.places?.tn?.[id] || "";
 const todoLeft = () => todos().filter(b => !C[b.id]);
 const drawBook = () => `<ul class="docs">${docs().map(d => `<li class="doc">${rm ? rx("d", d.id) : ""}<small>${esc(d.d)} · ${esc(d.k)}</small><h2>${esc(d.t)}</h2>${docBody(d)}</li>`).join("")}</ul>${trip().sum ? `<p class="hint sum">${esc(trip().sum)}</p>` : ""}<div class="row"><button class="b" data-dseg="every">${ic("find")}전체 자료 찾아보기</button></div>`;
 const todoList = () => [...todoLeft(), ...todos().filter(b => C[b.id])].map(b => `<li class="ck ${C[b.id] ? "off" : ""}">${rm ? "" : `<button class="chk" data-tick="${esc(b.id)}" aria-pressed="${!!C[b.id]}" aria-label="${esc(b.a)} 했어요">${ic("check")}</button>`}<button class="go" data-todo="${esc(b.id)}"><span class="tx"><b>${esc(b.a)}</b>${b.m ? `<span>${esc(b.m)}</span>` : ""}${tnote(b.id) ? `<span class="tn">${linkify(tnote(b.id))}</span>` : ""}${b.mine && b.by ? `<span>${esc(b.by)} 추가</span>` : ""}</span>${rm ? "" : ic("memo")}</button>${rm ? rx("b", b.id) : ""}</li>`).join("") || `<li class="none">준비할 것이 없어요.</li>`;
-const drawTodo = () => `<form id="tdf" class="find"><input id="tdin" maxlength="80" enterkeyhint="done" autocomplete="off" placeholder="예: 유심 사기" aria-label="준비할 것 추가"><button class="b p">${ic("plus")}추가</button></form><ul class="dl flat td" id="tdlist">${todoList()}</ul>`;
+const drawTodo = () => `<form id="tdf" class="find"><input id="tdin" maxlength="80" enterkeyhint="done" autocomplete="off" placeholder="예: 유심 사기" aria-label="준비할 것 추가"><button class="b p">${ic("plus")}추가</button></form><ul class="dl flat td" id="tdlist">${todoList()}</ul>${warnList()}`;
 function openTodo(id) {
   const b = todos().find(x => x.id === id); if (!b) return;
   sheet(`${b.mine ? `<h2 class="st">준비할 것</h2><input id="tdname" maxlength="80" value="${esc(b.a)}" aria-label="준비할 것 이름">` : `<h2 class="st">${esc(b.a)}</h2>${b.m ? `<p class="hint">${esc(b.m)}</p>` : ""}`}<label for="medit">메모</label><textarea id="medit" rows="4" maxlength="1000" placeholder="예: 둘이 같이 하기, 가격, 링크">${esc(tnote(id))}</textarea>
