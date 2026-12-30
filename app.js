@@ -597,7 +597,7 @@ function openPlace(id, k) {
   ${details(p, s)}
   ${memosOf(p.id).length ? `<h3 class="sec">메모</h3><ul class="memos">${memosOf(p.id).map(memoRow).join("")}</ul>` : ""}
   <div class="row">${amapBtn(p, "w")}${s ? `<button class="b ok w" data-done="${s.k}">${ic("check")}${s.done ? "완료 취소" : "다녀왔어요"}</button>${p.cat === "meal" ? `<button class="b w" data-swap="${s.k}">다른 거 먹을래</button>` : ""}` : `<button class="b ok w" data-ins="${esc(p.id)}">${ic("plus")}일정에 넣기</button>`}<button class="b w" data-memofor="${esc(p.id)}">${ic("memo")}메모 남기기</button></div>${IOS ? `<div class="mini"><a href="${esc(webUrl(p))}" target="_blank" rel="noopener">앱이 안 열리면 웹으로 보기</a></div>` : ""}
-  <div class="mini">${s ? `<button data-rm="${s.k}">일정에서 빼기</button>` : ""}${p.mv ? "" : `<button data-trash="p" data-id="${esc(p.id)}">목록에서 지우기</button>`}</div>`, p.cat);
+  <div class="mini">${s ? `<button data-rm="${s.k}">이날 일정에서만 빼기</button>` : ""}${p.mv ? "" : `<button data-trash="p" data-id="${esc(p.id)}">${p.cat === "see" ? "장소" : "가게"} 완전히 지우기</button>`}</div>`, p.cat);
   keep("p" + id + (k || ""), () => openPlace(id, k));
 }
 // 값이 바뀌면 열려 있는 창도 새로 그린다. 글을 쓰는 중이면 건드리지 않는다.
