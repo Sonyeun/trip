@@ -451,7 +451,7 @@ function drawNear() {
   const L0 = from ? nearList(from, nearCat, base && base.id) : [];
   $("#v-near").innerHTML = `${bk(`data-v="map"`, "지도")}<div class="top"><h1>${base ? esc(base.ko) + " 근처" : "지금 내 근처"}</h1></div>
   <div class="row from">${me ? `<button class="b ${nearFrom ? "" : "p"}" data-frome>${ic("near")}내 위치</button>` : `<button class="b p" data-gps>${ic("near")}내 위치로 찾기</button>`}<select id="from" aria-label="기준 장소"><option value="">일정에서 고르기</option>${HOME ? `<option value="hotel" ${nearFrom === "hotel" ? "selected" : ""}>숙소</option>` : ""}${today().map((x, i) => `<option value="${esc(x.p)}" ${nearFrom === x.p ? "selected" : ""}>${i + 1}. ${esc(byId[x.p].ko)}</option>`).join("")}</select></div>
-  ${geoErr ? `<p class="hint">${esc(geoErr)}</p>` : ""}<div class="chips">${chips(nearCat, "near")}</div>${nearRows(L0, !base)}`;
+  ${geoErr ? `<p class="hint">${esc(geoErr)}</p>` : ""}${me ? `<label class="al"><span><b>가까워지면 알려주기</b><small>이 사이트를 켜 둔 동안 걸어서 3분 안이면 떠요</small></span><select id="alsel" aria-label="가까워지면 알려주기">${Object.entries(AL).map(([k, t]) => `<option value="${k}" ${alMode === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}<div class="chips">${chips(nearCat, "near")}</div>${nearRows(L0, !base)}`;
 }
 const KO = Object.keys(CATS);
 // mode: ""이면 목록, "pick"이면 한 장씩. part: 고른 종류 안에서 "p" 가게, "i" 살 것·먹을 것·볼 것
@@ -734,6 +734,22 @@ function savePlace(f, w) {
   toast("추가했어요: " + f.ko); setTimeout(() => { if (byId[id]) { openIns(id); settle(); } }, 60);
 }
 
+/* ---------- 가까워지면 알려주기 ----------
+   사이트가 화면에 떠 있을 때만 된다. 웹사이트는 화면이 꺼지거나 다른 앱을 쓰는 동안 위치를 받지 못한다. */
+let alMode = "love", alAt = 0, alSeen = new Set(); const AL = { love: "♥한 곳만", all: "저장한 곳 전부", off: "끄기" };
+try { alMode = AL[localStorage.getItem("ourtrip-alert")] ? localStorage.getItem("ourtrip-alert") : "love"; alSeen = new Set(JSON.parse(localStorage.getItem("ourtrip-alert-seen") || "[]")); } catch {}
+const ymd = t => `${t.getFullYear()}-${t.getMonth() + 1}-${t.getDate()}`;
+function nearPing(acc) {
+  if (alMode === "off" || acc > 100 || !me || document.hidden || $("#app").hidden) return;
+  const now = Date.now(), k = ymd(new Date()); if (now - alAt < 180000) return;
+  const done = new Set(days.flatMap(d => d.s.filter(s => s.done).map(s => s.p)));
+  const L = all().filter(p => !p.approx && !done.has(p.id) && !alSeen.has(k + p.id) && (alMode === "all" || loved("p_" + p.id) || itemsAt(p.id).some(x => loved("i_" + x.id))) && openNow(p.hours)?.on !== false).map(p => [dist(me, p.w), p]).filter(([d]) => d <= 150).sort((a, b) => a[0] - b[0]);
+  if (!L.length) return;
+  alAt = now; alSeen = new Set([...alSeen].filter(x => x.startsWith(k))); L.forEach(([, p]) => alSeen.add(k + p.id)); try { localStorage.setItem("ourtrip-alert-seen", JSON.stringify([...alSeen])); } catch {}
+  const e = $("#ping"), eat = p => itemsAt(p.id).filter(x => !x.g).slice(0, 2).map(x => x.ko).join(", ");
+  e.innerHTML = `<div class="ph2"><b>가까이에 있어요</b><button class="x" data-pingx aria-label="닫기">${ic("x")}</button></div>${L.slice(0, 3).map(([d, p]) => `<button class="go ${p.cat}" data-ping="${esc(p.id)}">${badge(p.cat, imOf(p))}<span class="tx"><b>${esc(p.ko)}</b><span>${esc(eat(p) || p.what)}</span></span><em>${walk(d)}분</em></button>`).join("")}${L.length > 3 ? `<button class="mo" data-pingall>${L.length - 3}곳 더 보기</button>` : ""}`;
+  e.hidden = false; try { navigator.vibrate?.([200, 100, 200]); } catch {} clearTimeout(nearPing.h); nearPing.h = setTimeout(() => e.hidden = true, 30000);
+}
 /* ---------- GPS ---------- */
 function nearCount() { const n = me ? all().filter(p => walk(dist(me, p.w)) <= 10).length : 0; $("#nearbtn span").textContent = n ? `10분 안에 ${n}곳` : "이 근처"; }
 // 여행 중이고 위치를 이미 허용했으면, 열자마자 내 위치부터 찾는다.
@@ -748,11 +764,11 @@ function gps() {
   watch = navigator.geolocation.watchPosition(g => {
     const first = !me; geoErr = ""; me = [g.coords.latitude, g.coords.longitude];
     if (first) { const [c, m] = Object.entries(CITY).map(([k, v]) => [k, dist(me, v.at)]).sort((a, b) => a[1] - b[1])[0]; if (m < 60000 && c !== city) { setCity(c); follow = true; toast(`${CITY[c].name}에 있어서 ${CITY[c].name}로 바꿨어요`); } }
-    nearCount();
+    nearCount(); nearPing(g.coords.accuracy);
     if (!meMk) { meAcc = L.circle(me, { radius: 1, weight: 0, fillColor: "#2f80ed", fillOpacity: .14, interactive: false }).addTo(map); meMk = L.marker(me, { icon: L.divIcon({ className: "", html: '<div class="me"></div>', iconSize: [22, 22] }), zIndexOffset: 5000, interactive: false }).addTo(map); }
     meMk.setLatLng(me); meAcc.setLatLng(me).setRadius(g.coords.accuracy);
     if (follow && view === "map") first ? map.setView(me, 16) : map.panTo(me);
-    if (first || Date.now() - last > 5000) { last = Date.now(); if (view === "map") drawNow(); if (view === "near" && document.activeElement?.id !== "from") draw(); }
+    if (first || Date.now() - last > 5000) { last = Date.now(); if (view === "map") drawNow(); if (view === "near" && !["from", "alsel"].includes(document.activeElement?.id)) draw(); }
   }, e => {
     if (me && e.code !== 1) return; // 걷다가 잠깐 끊긴 것은 알리지 않는다
     geoErr = e.code === 1 ? "위치 권한이 꺼져 있어요. 브라우저 설정에서 이 사이트의 위치를 허용해 주세요." : "위치를 찾지 못했어요. 밖에서 다시 눌러 주세요.";
@@ -787,6 +803,9 @@ document.addEventListener("click", ev => {
   else if (D.when) openWhen(D.when);
   else if (D.whensave) saveWhen(D.whensave);
   else if (D.whenday) moveDay(D.k, +D.whenday);
+  else if ("pingx" in D) $("#ping").hidden = true;
+  else if (D.ping) { $("#ping").hidden = true; openPlace(D.ping); }
+  else if ("pingall" in D) { $("#ping").hidden = true; nearFrom = ""; nearCat = ""; closeSheet(); go("near"); }
   else if (D.todo) openTodo(D.todo);
   else if (D.todosave) saveTodo(D.todosave);
   else if (D.untrash) { const n = ORG.places.x[D.untrash].n; patchP({ ["x." + D.untrash]: DEL }); toast("되살렸어요: " + n); }
@@ -858,6 +877,7 @@ document.addEventListener("click", ev => {
 document.addEventListener("change", e => {
   if (e.target.id === "nname") patchP({ ["nt." + days[day].id]: e.target.value.trim() });
   if (e.target.id === "nt") setTime(e.target.dataset.k, e.target.value);
+  if (e.target.id === "alsel") { alMode = e.target.value; alAt = 0; try { localStorage.setItem("ourtrip-alert", alMode); } catch {} e.target.blur(); }
   if (e.target.id === "from") { nearFrom = e.target.value; e.target.blur(); draw(); }
 });
 document.addEventListener("input", e => {
