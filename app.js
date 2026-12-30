@@ -236,11 +236,13 @@ function focusPlaces() {
 function drawFind() {
   const q = $("#mq").value.trim().toLowerCase(), e = $("#mres"); if (!q) { e.hidden = true; e.innerHTML = ""; return; }
   const P = pHit(q), I = Object.values(items).filter(x => found(q, ...iText(x))), K = Object.entries(links).filter(([, l]) => l && okUrl(l.url) && found(q, l.t));
+  const O = Object.entries(RAW.places.p || {}).filter(([, p]) => p && CATS[p.cat] && !p.mv && cityOf(p) !== city && found(q, p.ko, p.en, p.al, p.zh, p.sub)).slice(0, 12);
   const row = (at, cat, b, t, right = "") => `<li><button ${at} class="go ${cat}">${ic(cat || "link")}<span class="tx"><b>${esc(b)}</b><span>${esc(t)}</span></span>${right}</button></li>`;
   e.innerHTML = (P.length > 1 ? `<li><button class="go every" data-showon="q:${esc(q)}">${ic("map")}<span class="tx"><b>찾은 ${P.length}곳 모두 지도에서 보기</b></span></button></li>` : "")
     + (P.length ? `<li class="gh">가게</li>` + P.map(p => row(`data-showon="p:${esc(p.id)}"`, p.cat, p.ko, [p.en || p.zh, p.what].filter(Boolean).join(" · "), dayTag(planOf(p.id)))).join("") : "")
     + (I.length ? `<li class="gh">먹을 것 · 살 것 · 볼 것</li>` + I.map(x => row(`data-showon="i:${esc(x.id)}"`, x.cat, x.ko, x.ps.length ? `${byId[x.ps[0]].ko}${x.ps.length > 1 ? ` 외 ${x.ps.length - 1}곳` : ""}` : "가게를 아직 못 정했어요")).join("") : "")
     + (K.length ? `<li class="gh">링크</li>` + K.map(([id, l]) => row(`data-link="${esc(id)}"`, "", l.t, SITE(l.url))).join("") : "")
+    + (O.length ? `<li class="gh">다른 도시</li>` + O.map(([id, p]) => row(`data-jump="${cityOf(p)}|p|${esc(id)}"`, p.cat, p.ko, [CITY[cityOf(p)].name, p.en || p.zh].filter(Boolean).join(" · "))).join("") : "")
     || `<li class="none">찾는 것이 없어요.</li>`;
   e.hidden = false;
 }
@@ -666,7 +668,7 @@ document.addEventListener("click", ev => {
   else if ("pkres" in D) { pickDone = !pickDone; go("all"); }
   else if (D.pk2) doPick(D.id, +D.pk2);
   else if ("pkundo" in D) { const id = pickAt.pop(), n = who(); pickLast = ""; if (id) patchP({ [`w.p_${id}.${n}`]: false, [`v.${id}.${n}`]: 0 }); }
-  else if (D.jump) { const [c, k, id] = D.jump.split("|"); if (c !== city) setCity(c); if (k === "p") openPlace(id); else if (k === "i") openItem(id); else openAlt(id); }
+  else if (D.jump) { const [c, k, id] = D.jump.split("|"); if (!$("#mres").hidden) endFind(); if (c !== city) setCity(c); if (k === "p") openPlace(id); else if (k === "i") openItem(id); else openAlt(id); }
   else if (D.goday) { const d = RAW["day" + D.goday], c = cityOf(d); if (c !== city) setCity(c); day = Math.max(0, days.findIndex(x => x.id === +D.goday)); planAlt = planNew = false; go("plan"); }
   else if ("savejson" in D) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(RAW, null, 1)], { type: "application/json" })); a.download = "trip-data.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
   else if (D.alt) openAlt(D.alt);
