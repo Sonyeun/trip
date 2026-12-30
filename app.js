@@ -397,6 +397,7 @@ function openAlt(id) {
   const a = alts().find(x => x.id === id); if (!a) return; const p = byId[a.cv], on = altOn(a), day1 = dlab(days[a.i].date);
   sheet(`${p ? media(p) : ""}<div class="hero t"><div><small>${esc(day1)} 대신</small><h2>${esc(a.title)}</h2></div></div><p class="what">${esc(a.why)}</p>
   <dl><dt>비용</dt><dd>${esc(a.price)}</dd>${a.book ? `<dt>예약</dt><dd>${esc(a.book)}</dd>` : ""}<dt>지금</dt><dd>${esc(days[a.i].title)}</dd></dl>${a.warn ? `<p class="warn">${esc(a.warn)}</p>` : ""}
+  ${a.tips?.length ? `<h3 class="sec">알아두기</h3><dl class="tips">${a.tips.map(t => t.split("|")).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : ""}
   <h3 class="sec">하루 순서</h3><ol class="course">${a.L.map(s => `<li><time>${esc(s.t)}</time><button class="go" data-open="${esc(s.p)}"><span class="tx"><b>${esc(byId[s.p].ko)}</b>${s.m ? `<small>${esc(s.m)}</small>` : ""}</span></button></li>`).join("")}</ol>
   <div class="row">${on ? `<button class="b w" data-altoff="${esc(a.id)}">원래 일정으로 되돌리기</button>` : `<button class="b p w" data-altuse="${esc(a.id)}">${esc(day1)}을 이 일정으로 바꾸기</button>`}</div><p class="hint">${Store.cloud ? "둘 다 폰에서 같이 바뀌어요." : ""}</p><div class="mini"><button data-trash="a" data-id="${esc(a.id)}">예비 일정에서 지우기</button></div>`, p?.cat || "see");
   keep("a" + id, () => openAlt(id));
