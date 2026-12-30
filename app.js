@@ -221,7 +221,11 @@ const linkPlaces = l => { const a = (l.ps || []).filter(p => byId[p]); return [.
 const NEW = "~new";
 // 지도에서 골라 보기: 링크 id, "p:가게", "i:할 것", "q:검색어", 새 일정(~new)
 const linksOf = pid => Object.entries(links).filter(([, l]) => l && okUrl(l.url) && linkPlaces(l).some(p => p.id === pid));
-const pHit = q => { const n = p => p.ko.toLowerCase().startsWith(q) ? 0 : p.ko.toLowerCase().includes(q) ? 1 : 2; return all().filter(p => [p.ko, p.zh, p.sub, p.what, p.order, CATS[p.cat], ...itemsAt(p.id).map(x => x.ko + " " + (x.zh || "")), ...linksOf(p.id).map(([, l]) => l.t || "")].join(" ").toLowerCase().includes(q)).sort((a, b) => n(a) - n(b) || a.ko.localeCompare(b.ko, "ko")); };
+// 검색: 한글, 영어 원래 이름, 중국어 모두 찾는다. 대소문자, 띄어쓰기, 기호, é 같은 표시는 무시하고, 여러 낱말이면 다 들어 있는 것만 나온다.
+const sq = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}\n]/gu, "");
+const words = q => String(q).split(/\s+/).map(sq).filter(Boolean), found = (q, ...t) => { const h = sq(t.filter(Boolean).join("\n")); return words(q).every(w => h.includes(w) || (w === "mt" && h.includes("mount"))); };
+const pText = p => [p.ko, p.en, p.al, p.zh, p.sub, p.what, p.order, p.addr, CATS[p.cat]], iText = x => [x.ko, x.en, x.al, x.zh, x.why];
+const pHit = q => { const w = sq(q), N = p => [p.ko, p.en, p.al, p.zh].map(sq), n = p => N(p).some(t => t.startsWith(w)) ? 0 : N(p).some(t => t.includes(w)) ? 1 : 2; return all().filter(p => found(q, ...pText(p), ...itemsAt(p.id).flatMap(x => [x.ko, x.en, x.al, x.zh]), ...linksOf(p.id).map(([, l]) => l.t))).sort((a, b) => n(a) - n(b) || a.ko.localeCompare(b.ko, "ko")); };
 function focusPlaces() {
   const v = focusId.slice(2);
   if (focusId.startsWith("p:")) return byId[v] ? [byId[v]] : null;
@@ -231,11 +235,11 @@ function focusPlaces() {
 }
 function drawFind() {
   const q = $("#mq").value.trim().toLowerCase(), e = $("#mres"); if (!q) { e.hidden = true; e.innerHTML = ""; return; }
-  const P = pHit(q), I = Object.values(items).filter(x => [x.ko, x.zh, x.why].join(" ").toLowerCase().includes(q)), K = Object.entries(links).filter(([, l]) => l && okUrl(l.url) && (l.t || "").toLowerCase().includes(q));
+  const P = pHit(q), I = Object.values(items).filter(x => found(q, ...iText(x))), K = Object.entries(links).filter(([, l]) => l && okUrl(l.url) && found(q, l.t));
   const row = (at, cat, b, t, right = "") => `<li><button ${at} class="go ${cat}">${ic(cat || "link")}<span class="tx"><b>${esc(b)}</b><span>${esc(t)}</span></span>${right}</button></li>`;
   e.innerHTML = (P.length > 1 ? `<li><button class="go every" data-showon="q:${esc(q)}">${ic("map")}<span class="tx"><b>찾은 ${P.length}곳 모두 지도에서 보기</b></span></button></li>` : "")
+    + (P.length ? `<li class="gh">가게</li>` + P.map(p => row(`data-showon="p:${esc(p.id)}"`, p.cat, p.ko, [p.en || p.zh, p.what].filter(Boolean).join(" · "), dayTag(planOf(p.id)))).join("") : "")
     + (I.length ? `<li class="gh">먹을 것 · 살 것 · 볼 것</li>` + I.map(x => row(`data-showon="i:${esc(x.id)}"`, x.cat, x.ko, x.ps.length ? `${byId[x.ps[0]].ko}${x.ps.length > 1 ? ` 외 ${x.ps.length - 1}곳` : ""}` : "가게를 아직 못 정했어요")).join("") : "")
-    + (P.length ? `<li class="gh">가게</li>` + P.map(p => row(`data-showon="p:${esc(p.id)}"`, p.cat, p.ko, p.what, dayTag(planOf(p.id)))).join("") : "")
     + (K.length ? `<li class="gh">링크</li>` + K.map(([id, l]) => row(`data-link="${esc(id)}"`, "", l.t, SITE(l.url))).join("") : "")
     || `<li class="none">찾는 것이 없어요.</li>`;
   e.hidden = false;
@@ -295,7 +299,7 @@ function newList() {
 function newPicks() {
   const inLink = new Set(Object.values(links).flatMap(l => l ? linkPlaces(l).map(p => p.id) : [])), last = nd[day].at(-1), from = last ? byId[last.p].w : HOME?.w || CITY[city].at, q = pickQ.trim().toLowerCase(), where = {};
   nd.forEach((a, i) => a.forEach(x => where[x.p] ??= i));
-  const L = all().filter(p => (q || !pickCat || (pickCat === "love" ? loved("p_" + p.id) || itemsAt(p.id).some(x => loved("i_" + x.id)) : pickCat === "link" ? inLink.has(p.id) : p.cat === pickCat)) && (!q || [p.ko, p.zh, p.sub, p.what, ...itemsAt(p.id).map(x => x.ko)].join(" ").toLowerCase().includes(q)))
+  const L = all().filter(p => (q || !pickCat || (pickCat === "love" ? loved("p_" + p.id) || itemsAt(p.id).some(x => loved("i_" + x.id)) : pickCat === "link" ? inLink.has(p.id) : p.cat === pickCat)) && (!q || found(q, ...pText(p), ...itemsAt(p.id).flatMap(iText))))
     .map(p => [from ? dist(from, p.w) : 0, p]).sort((a, b) => (a[1].id in where) - (b[1].id in where) || a[0] - b[0]);
   return L.map(([d, p]) => card(p, p.id in where ? `<div class="dist day">${dn(where[p.id])}</div>` : `${from ? far(d) : ""}<button class="put" data-put="${esc(p.id)}" aria-label="${esc(p.ko)} ${dn(day)}에 넣기">${ic("plus")}</button>`)).join("") || `<li class="none">찾는 곳이 없어요.</li>`;
 }
@@ -303,7 +307,7 @@ function drawNew() {
   const last = nd[day].at(-1);
   $("#v-plan").innerHTML = planSeg() + `<div class="top nw"><h1>${dn(day)}</h1><input id="nname" maxlength="16" value="${esc(names[day] || "")}" placeholder="${PH0}" aria-label="이날 이름"></div><div id="nlist">${newList()}</div>
   <h2 class="sec pk">어디를 넣을까요?</h2><p class="hint" id="nfrom">${last ? esc(byId[last.p].ko) : HOME ? "숙소" : "도심"}에서 가까운 순서</p>
-  <input id="nq" type="search" placeholder="국수, 커피, 향수" aria-label="넣을 곳 검색" value="${esc(pickQ)}"><div class="chips"><button class="lv" data-pcat="love" aria-pressed="${pickCat === "love"}">${ic("all")}가고 싶은 곳</button><button data-pcat="link" aria-pressed="${pickCat === "link"}">링크에서 본 곳</button>${chips(pickCat, "pcat")}</div><ul class="cards" id="npick">${newPicks()}</ul>
+  <input id="nq" type="search" placeholder="한글이나 영어로 검색" aria-label="넣을 곳 검색" value="${esc(pickQ)}"><div class="chips"><button class="lv" data-pcat="love" aria-pressed="${pickCat === "love"}">${ic("all")}가고 싶은 곳</button><button data-pcat="link" aria-pressed="${pickCat === "link"}">링크에서 본 곳</button>${chips(pickCat, "pcat")}</div><ul class="cards" id="npick">${newPicks()}</ul>
   <div class="row"><button class="b" data-add>${ic("plus")}목록에 없는 곳 추가</button></div>`;
 }
 const nUpd = o => patchP(Object.fromEntries(Object.entries(o).map(([k, v]) => ["n." + k, v])));
@@ -378,11 +382,11 @@ const dlab = x => { const [y, m, d] = x.split("-").map(Number); return `${m}/${d
 const dn = i => days[i]?.date ? dlab(days[i].date) : `${i + 1}일차`;
 const dayTag = d => d ? `<div class="dist day">${dn(d.d)}</div>` : "";
 function allItems() {
-  const q = allQ.trim().toLowerCase(), hit = (...t) => !q || t.join(" ").toLowerCase().includes(q), ord = (a, b) => KO.indexOf(a.cat) - KO.indexOf(b.cat);
-  if (mode === "list") return Object.values(items).filter(x => x.cat !== "shop" && (!allCat || x.cat === allCat) && (!onlyLove || loved("i_" + x.id)) && hit(x.ko, x.zh, x.why, ...x.ps.map(p => byId[p].ko)))
+  const q = allQ.trim().toLowerCase(), hit = (...t) => !q || found(q, ...t), ord = (a, b) => KO.indexOf(a.cat) - KO.indexOf(b.cat);
+  if (mode === "list") return Object.values(items).filter(x => x.cat !== "shop" && (!allCat || x.cat === allCat) && (!onlyLove || loved("i_" + x.id)) && hit(...iText(x), ...x.ps.flatMap(p => [byId[p].ko, byId[p].en, byId[p].al])))
     .sort((a, b) => byLove("i_")(a, b) || ord(a, b) || a.ko.localeCompare(b.ko, "ko"))
     .map(x => { const d = x.ps.map(planOf).filter(Boolean).sort((a, b) => a.d - b.d)[0]; return `<li class="card ${x.cat === "shop" ? "it" : ""} ${x.cat} ${got(x) ? "done" : ""}">${tick(x)}<button class="go" data-item="${esc(x.id)}">${badge(x.cat, itemIm(x))}<span class="tx"><b>${esc(x.ko)}</b><span>${x.ps[0] ? esc(byId[x.ps[0]].ko) + (x.ps.length > 1 ? ` 외 ${x.ps.length - 1}곳` : "") : "가게를 아직 못 정했어요"}</span>${ctag()}<i class="kd">${VERB[x.cat][0]}</i></span></button>${dayTag(d)}${heart("i_" + x.id)}</li>`; }).join("") || `<li class="none">${onlyLove ? "아직 ♥한 것이 없어요." : "찾는 것이 없어요."}</li>`;
-  return all().filter(p => (!allCat || p.cat === allCat) && (!allSub || kind(p) === allSub) && (!onlyLove || loved("p_" + p.id)) && hit(p.ko, p.zh, kind(p), p.what, p.order, ...itemsAt(p.id).map(x => x.ko)))
+  return all().filter(p => (!allCat || p.cat === allCat) && (!allSub || kind(p) === allSub) && (!onlyLove || loved("p_" + p.id)) && hit(...pText(p), kind(p), ...itemsAt(p.id).flatMap(x => [x.ko, x.en, x.al, x.zh])))
     .sort((a, b) => byLove("p_")(a, b) || ord(a, b) || !!b.top - !!a.top || !!imOf(b) - !!imOf(a) || (b.sub === "향수") - (a.sub === "향수") || (a.sub || "").localeCompare(b.sub || "", "ko") || a.ko.localeCompare(b.ko, "ko"))
     .map(mini).join("") || `<li class="none">${onlyLove ? "아직 ♥한 곳이 없어요." : "찾는 곳이 없어요. 위에서 직접 추가할 수 있어요."}</li>`;
 }
@@ -437,7 +441,7 @@ function drawBuy() {
 function drawAll() {
   $("#v-all").innerHTML = `${mode === "pick" ? bk(`data-mode="shop"`, "가게 모아보기") : ""}<h1 class="cth">${CITY[city].name}<small>가게와 명소 ${all().length} · 살 것 ${Object.values(items).filter(x => x.cat === "shop").length}</small></h1>${mode === "pick" ? "" : `<div class="seg" role="group" aria-label="보기 방식">${[["shop", "가게"], ["list", "할 것"], ["buy", "살 것"], ["link", "링크"]].map(([k, t]) => `<button data-mode="${k}" aria-pressed="${mode === k}">${t}</button>`).join("")}</div>`}` + (mode === "pick" ? drawPick() : mode === "buy" ? drawBuy() : mode === "link"
     ? `<div class="row from"><input id="lurl" type="url" inputmode="url" placeholder="링크 붙여넣기" aria-label="인스타나 유튜브 링크"><button class="b p" data-addlink>${ic("plus")}넣기</button></div><p class="hint">모아둔 뒤 채팅에서 "링크 정리해줘"라고 하면 돼요.</p><ul class="cards">${linkCards()}</ul>`
-    : `<div class="row from"><input id="q" type="search" placeholder="국수, 커피, 향수" aria-label="검색" value="${esc(allQ)}"><button class="b p" data-add>${ic("plus")}추가</button></div><div class="chips"><button class="lv" data-only aria-pressed="${onlyLove}" aria-label="♥만 보기">${ic("all")}</button>${chips(allCat, "all")}</div>${mode === "shop" && allCat ? subChips() : ""}${mode === "shop" ? `<button class="pkgo" data-mode="pick"><b>한 장씩 넘기며 고르기</b><span>남은 곳 ${pickQueue().length}</span></button>` : ""}<ul class="cards ${mode === "shop" ? "minis" : ""}">${allItems()}</ul>`) + (Store.cloud ? "" : `<p class="hint">미리보기라서 이 기기에만 저장돼요.</p>`);
+    : `<div class="row from"><input id="q" type="search" placeholder="한글이나 영어로 검색" aria-label="검색" value="${esc(allQ)}"><button class="b p" data-add>${ic("plus")}추가</button></div><div class="chips"><button class="lv" data-only aria-pressed="${onlyLove}" aria-label="♥만 보기">${ic("all")}</button>${chips(allCat, "all")}</div>${mode === "shop" && allCat ? subChips() : ""}${mode === "shop" ? `<button class="pkgo" data-mode="pick"><b>한 장씩 넘기며 고르기</b><span>남은 곳 ${pickQueue().length}</span></button>` : ""}<ul class="cards ${mode === "shop" ? "minis" : ""}">${allItems()}</ul>`) + (Store.cloud ? "" : `<p class="hint">미리보기라서 이 기기에만 저장돼요.</p>`);
 }
 const TABS = [["map", "지도"], ["plan", "일정"], ["all", "가고 싶은 곳"], ["data", "예약·메모"]];
 function draw() {
@@ -786,16 +790,16 @@ function saveMemo(id, p) { const t = $("#medit").value.trim(); if (!t) return to
 /* ---------- 전체 자료: 세 도시의 모든 내용을 한곳에서 ---------- */
 let dataQ = ""; const dataOpen = new Set();
 function dataList() {
-  const q = dataQ.trim().toLowerCase(), P = Object.entries(RAW.places.p || {}).filter(([, p]) => p), hit = (...a) => !q || a.join(" ").toLowerCase().includes(q);
+  const q = dataQ.trim().toLowerCase(), P = Object.entries(RAW.places.p || {}).filter(([, p]) => p), hit = (...a) => !q || found(q, ...a);
   const row = (at, a, m, right = "") => `<li><button class="go" ${at}><span class="tx"><b>${esc(a)}</b>${m ? `<span>${esc(m)}</span>` : ""}</span>${right}</button></li>`;
   const box = (id, t, L) => L.length ? `<details data-box="${id}" ${q || dataOpen.has(id) ? "open" : ""}><summary>${esc(t)}<i>${L.length}</i></summary><ul class="dl">${L.join("")}</ul></details>` : "";
   const jump = (c, k, id) => `data-jump="${c}|${k}|${esc(id)}"`, D = []; for (let i = 0; RAW["day" + i]; i++) D.push(RAW["day" + i]);
   const at = Object.fromEntries(P), sum = d => Object.values(d.s || {}).filter(s => s && at[s.p]).sort((a, b) => a.o - b.o);
   let h = "";
-  h += box("days", "전체 일정", D.map((d, i) => [d, i]).filter(([d]) => hit(d.title, ...sum(d).map(s => at[s.p].ko))).map(([d, i]) => row(`data-goday="${i}"`, `${d.date ? dlab(d.date) : ""} ${d.title || ""}`, sum(d).map(s => `${s.t} ${at[s.p].ko}`).join(" → "))));
+  h += box("days", "전체 일정", D.map((d, i) => [d, i]).filter(([d]) => hit(d.title, ...sum(d).flatMap(s => [at[s.p].ko, at[s.p].en, at[s.p].al]))).map(([d, i]) => row(`data-goday="${i}"`, `${d.date ? dlab(d.date) : ""} ${d.title || ""}`, sum(d).map(s => `${s.t} ${at[s.p].ko}`).join(" → "))));
   h += box("alt", "예비 일정", Object.entries(RAW.places.alt || {}).filter(([, a]) => a && hit(a.title, a.why)).sort((a, b) => a[1].d - b[1].d).map(([id, a]) => row(jump(a.city, "a", id), a.title, `${dlab(D[a.d].date)} 대신. ${a.price}`)));
-  for (const c in CITY) for (const k in CATS) h += box(c + k, `${CITY[c].name} ${CATS[k]}`, P.filter(([, p]) => cityOf(p) === c && p.cat === k && !p.mv && hit(p.ko, p.zh, p.en, p.sub, p.what, p.order)).sort((a, b) => (a[1].sub || "").localeCompare(b[1].sub || "", "ko") || a[1].ko.localeCompare(b[1].ko, "ko")).map(([id, p]) => row(jump(c, "p", id), p.ko, [p.sub, p.hours, p.price].filter(Boolean).join(" · "), loved("p_" + id) ? `<i class="hh">${ic("all")}</i>` : "")));
-  const I = Object.entries(RAW.places.i || {}).filter(([, x]) => x && hit(x.ko, x.zh, x.why));
+  for (const c in CITY) for (const k in CATS) h += box(c + k, `${CITY[c].name} ${CATS[k]}`, P.filter(([, p]) => cityOf(p) === c && p.cat === k && !p.mv && hit(...pText(p))).sort((a, b) => (a[1].sub || "").localeCompare(b[1].sub || "", "ko") || a[1].ko.localeCompare(b[1].ko, "ko")).map(([id, p]) => row(jump(c, "p", id), p.ko, [p.sub, p.hours, p.price].filter(Boolean).join(" · "), loved("p_" + id) ? `<i class="hh">${ic("all")}</i>` : "")));
+  const I = Object.entries(RAW.places.i || {}).filter(([, x]) => x && hit(...iText(x)));
   h += box("items", "살 것·먹을 것·할 것", I.sort((a, b) => cityOf(a[1]).localeCompare(cityOf(b[1])) || a[1].ko.localeCompare(b[1].ko, "ko")).map(([id, x]) => row(jump(cityOf(x), "i", id), x.ko, [CITY[cityOf(x)].name, VERB[x.cat]?.[0], x.price].filter(Boolean).join(" · "))));
   h += box("links", "참고한 글", Object.values(RAW.places.l || {}).filter(l => l && okUrl(l.url) && hit(l.t, l.n)).sort((a, b) => (a.t || "").localeCompare(b.t || "", "ko")).map(l => `<li><a class="go" href="${esc(l.url)}" target="_blank" rel="noopener"><span class="tx"><b>${esc(l.t || SITE(l.url) + " 링크")}</b><span>${esc([CITY[l.city]?.name, SITE(l.url), l.date].filter(Boolean).join(" · "))}</span></span></a></li>`));
   return h || `<p class="empty">찾는 내용이 없어요.</p>`;
