@@ -178,3 +178,5 @@ header{border-top:4px solid var(--ct)}.cth{margin:0;font-size:26px;line-height:1
 .course li{display:flex;gap:12px;padding:9px 2px;border-bottom:1px solid var(--line)}
 .course time{flex:none;width:48px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.45}
 .course b{display:block;line-height:1.45}.course small{display:block;color:var(--sub);font-size:14px;line-height:1.45}
+
+.line .tx em{display:block;font-style:normal;font-size:14px;line-height:1.45;margin-top:3px;color:var(--main)}

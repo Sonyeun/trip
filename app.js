@@ -44,8 +44,8 @@ function setData(docs) {
   if (!setData.once) { const t = new Date(), k = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; for (let i = 0, n = {}; docs["day" + i]; i++) { const c = cityOf(docs["day" + i]); n[c] = (n[c] ?? -1) + 1; if (docs["day" + i].date === k) { city = c; day = n[c]; } } }
   byId = {}; HOME = null; V = docs.places.v || {};
   for (const [id, p] of Object.entries(docs.places.p || {})) {
-    if (!p || cityOf(p) !== city || !Number.isFinite(p.lat) || !Number.isFinite(p.lng)) continue;
-    if (p.cat === "home") HOME = { ...p, id, w: geo(p.lat, p.lng) };
+    if (!p || cityOf(p) !== city && p.also !== city || !Number.isFinite(p.lat) || !Number.isFinite(p.lng)) continue;
+    if (p.cat === "home" && cityOf(p) === city) HOME = { ...p, id, w: geo(p.lat, p.lng) };
     if (CATS[p.cat]) byId[id] = { ...p, id, w: geo(p.lat, p.lng) };
   }
   items = {}; W = docs.places.w || {}; C = docs.places.c || {}; links = {};
@@ -69,7 +69,8 @@ function setCity(c) {
   try { localStorage.setItem("ourtrip-city", c); } catch {}
   setData(RAW); fitDay(); const v = $("#v-" + view); if (v) v.scrollTop = 0;
 }
-const all = () => Object.values(byId), today = () => days[day]?.s || [];
+// 이동(공항, 숙소, 버스)과 다른 도시 가게는 일정에만 나온다.
+const all = () => Object.values(byId).filter(p => !p.mv && cityOf(p) === city), today = () => days[day]?.s || [];
 const curIdx = () => today().findIndex(s => !s.done), cur = () => today()[curIdx()], step = k => today().find(s => s.k === k);
 const upd = (patch, d = day) => Store.update("day" + days[d].id, patch);
 // 사진: [위키미디어 파일, 찍은 사람, 라이선스]. 못 불러오면 그림 아이콘이 그대로 보인다.
@@ -335,7 +336,7 @@ function drawPlan() {
   $("#v-plan").innerHTML = planSeg() + `<div class="top"><h1>${esc(days[day].title)}</h1><div class="bar" role="img" aria-label="${t.length}곳 중 ${n}곳 다녀옴"><i style="width:${t.length ? n / t.length * 100 : 0}%"></i></div><p>${t.length}곳 중 ${n}곳 다녀왔어요</p></div><ol class="line">` +
     t.map((s, i) => {
       const p = byId[s.p], q = t[i + 1] && byId[t[i + 1].p], d = q && dist(p.w, q.w);
-      return `<li class="${p.cat} ${s.done ? "done" : ""} ${i === c ? "cur" : ""}"><div class="time">${esc(s.t || "추가")}</div><div class="dot">${s.done ? ic("check") : i + 1}</div><div class="card"><button class="go" data-open="${esc(p.id)}" data-k="${s.k}"><span class="tx">${i === c ? "<small>다음은 여기</small>" : ""}<b>${esc(p.ko)}</b><span>${esc(p.what)}</span>${itemsAt(p.id).filter(x => loved("i_" + x.id)).map(x => `<i class="want ${got(x) ? "ok" : ""}">${ic(got(x) ? "check" : "all")}${esc(x.ko)}</i>`).join("")}${s.by ? `<i>${esc(s.by)} 추가</i>` : ""}</span></button><button class="chk" data-done="${s.k}" aria-label="${esc(p.ko)} 다녀왔어요" aria-pressed="${!!s.done}">${ic("check")}</button></div>${d > 30 ? `<div class="leg">직선 ${fmt(d)}</div>` : ""}</li>`;
+      return `<li class="${p.cat} ${s.done ? "done" : ""} ${i === c ? "cur" : ""}"><div class="time">${esc(s.t || "추가")}</div><div class="dot">${s.done ? ic("check") : i + 1}</div><div class="card"><button class="go" data-open="${esc(p.id)}" data-k="${s.k}"><span class="tx">${i === c ? "<small>다음은 여기</small>" : ""}<b>${esc(p.ko)}</b><span>${esc(p.what)}</span>${s.m ? `<em>${esc(s.m)}</em>` : ""}${itemsAt(p.id).filter(x => loved("i_" + x.id)).map(x => `<i class="want ${got(x) ? "ok" : ""}">${ic(got(x) ? "check" : "all")}${esc(x.ko)}</i>`).join("")}${s.by ? `<i>${esc(s.by)} 추가</i>` : ""}</span></button><button class="chk" data-done="${s.k}" aria-label="${esc(p.ko)} 다녀왔어요" aria-pressed="${!!s.done}">${ic("check")}</button></div>${d > 30 ? `<div class="leg">직선 ${fmt(d)}</div>` : ""}</li>`;
     }).join("") + `</ol><div class="row"><button class="b" data-add>${ic("plus")}장소 추가</button><button class="b" data-reset>처음 일정으로</button></div>`;
 }
 const nearList = (from, cat, skip, n = 25) => all().filter(p => (!cat || p.cat === cat) && p.id !== skip).map(p => [dist(from, p.w), p]).sort((a, b) => a[0] - b[0]).slice(0, n);
@@ -354,7 +355,8 @@ function drawNear() {
 const KO = Object.keys(CATS);
 let mode = "shop", pickKind = "", pickAt = [], pickLast = "", pickDone = false, onlyLove = false, allSub = "";
 const byLove = k => (a, b) => loved(k + b.id) - loved(k + a.id);
-const dayTag = d => d ? `<div class="dist day">${d.d + 1}일차</div>` : "";
+const dlab = x => { const [y, m, d] = x.split("-").map(Number); return `${m}/${d} ${"일월화수목금토"[new Date(y, m - 1, d).getDay()]}`; };
+const dayTag = d => d ? `<div class="dist day">${days[d.d]?.date ? dlab(days[d.d].date) : `${d.d + 1}일차`}</div>` : "";
 function allItems() {
   const q = allQ.trim().toLowerCase(), hit = (...t) => !q || t.join(" ").toLowerCase().includes(q), ord = (a, b) => KO.indexOf(a.cat) - KO.indexOf(b.cat);
   if (mode === "list") return Object.values(items).filter(x => x.cat !== "shop" && (!allCat || x.cat === allCat) && (!onlyLove || loved("i_" + x.id)) && hit(x.ko, x.zh, x.why, ...x.ps.map(p => byId[p].ko)))
@@ -421,7 +423,7 @@ const TABS = [["map", "지도"], ["plan", "일정"], ["near", "이 근처"], ["a
 function draw() {
   if (!days.length || $("#app").hidden) return;
   const sc = $("#days").scrollLeft;
-  $("#days").innerHTML = days.map((d, i) => `<button data-day="${i}" ${i === day ? 'aria-current="true"' : ""}><b>${i + 1}일차</b><span>${esc(planNew && (view === "plan" || focusId === NEW) ? names[i] || (nd[i].length ? nd[i].length + "곳" : "비어 있음") : d.title || (d.s.length ? d.s.length + "곳" : "비어 있음"))}</span></button>`).join("");
+  $("#days").innerHTML = days.map((d, i) => `<button data-day="${i}" ${i === day ? 'aria-current="true"' : ""}><b>${d.date ? dlab(d.date) : `${i + 1}일차`}</b><span>${esc(planNew && (view === "plan" || focusId === NEW) ? names[i] || (nd[i].length ? nd[i].length + "곳" : "비어 있음") : d.title || (d.s.length ? d.s.length + "곳" : "비어 있음"))}</span></button>`).join("");
   $("#city").innerHTML = Object.entries(CITY).map(([k, c]) => `<button data-city="${k}" aria-pressed="${k === city}">${c.name}</button>`).join(""); document.body.dataset.town = city; $("#days").hidden = view === "all"; $("#days").scrollLeft = sc;
   $("#tabs").innerHTML = TABS.map(([k, t]) => `<button data-v="${k}" ${view === k ? 'aria-current="page"' : ""}>${ic(k)}<span>${t}</span></button>`).join("");
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== "v-" + view);
@@ -678,7 +680,7 @@ function merge(d) {
   for (const [u, l] of Object.entries(d.links || {})) if (l.id && !urls.has(u)) o["l." + l.id] = { url: u, ...l };
   d.days.forEach((x, i) => {
     const now = RAW["day" + i]; if (!now) return Store.create("day" + i, { title: x.title || "", s: x.s || {}, base: x.base || {}, city: x.city || "sha", ...(x.date ? { date: x.date } : {}) });
-    Store.update("day" + i, { ...(sig(now.s) === sig(now.base) ? { base: x.base, s: x.s } : { base: x.base }), ...(x.date ? { date: x.date } : {}), city: x.city || "sha" });
+    Store.update("day" + i, { ...(sig(now.s) === sig(now.base) ? { base: x.base, s: x.s, title: x.title || "" } : { base: x.base }), ...(x.date ? { date: x.date } : {}), city: x.city || "sha" });
   });
   Store.update("places", { ...o, rev: d.rev });
   toast(n ? `새 장소 ${n}곳이 들어왔어요` : "새로 정리한 내용이 들어왔어요");
