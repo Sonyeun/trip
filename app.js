@@ -75,7 +75,7 @@ function setData(org) {
   nd = days.map(() => []); const nt = docs.places.nt || {}; names = days.map(d => nt[d.id]);
   for (const [k, x] of Object.entries(docs.places.n || {})) { const i = x ? days.findIndex(d => d.id === x.d) : -1; if (i >= 0 && byId[x.p]) nd[i].push({ k, ...x }); }
   nd.forEach(a => a.sort((a, b) => a.o - b.o || (a.k < b.k ? -1 : 1)));
-  if (!days[day]) day = 0;
+  if (!days[day]) day = 0; appPlaces();
   draw(); reopen(); if (!setData.once) { setData.once = true; fitDay(); settle(); setTimeout(prefetch, 3000); autoGps(); }
 }
 function setCity(c) {
@@ -415,8 +415,8 @@ function drawPlan() {
     }).join("") + `</ol><div class="row">${rm ? `<button class="b" data-rmday>이날 전부 빼기</button>` : `<button class="b" data-add>${ic("plus")}장소 추가</button>`}${changed() ? `<button class="b" data-reset>처음 일정으로</button>` : ""}</div>`;
 }
 // 영업시간 글을 읽어 지금 여는지 알아낸다. 조금이라도 모르는 말이 섞여 있으면 null(보여주지 않음).
-function openNow(h, now = new Date()) {
-  if (!h) return null; if (/^(24시간|늘 열려 있어요)$/.test(h)) return { on: true, t: "" };
+function weekOf(h) {
+  if (!h) return null;
   const W = "월화수목금토일", D = "[월화수목금토일](?:~[월화수목금토일])?", T = "\\d{1,2}:\\d{2}~\\d{1,2}:\\d{2}", R = new RegExp(`^(?:(매일|평일|주말|${D}(?:·${D})*)\\s*)?((?:${T})(?:[,·]\\s*(?:${T}))*|쉼)(?:\\s*[,/]\\s*|$)`);
   const days = Array.from({ length: 7 }, () => null); let x = h.replace(/새벽 |쯤$| \(입장 [\d:]+까지\)$/g, "").trim(), last = null;
   while (x) {
@@ -425,6 +425,11 @@ function openNow(h, now = new Date()) {
     else for (const p of m[1].split("·")) { const [a, b] = p.split("~").map(c => W.indexOf(c)); if (b === undefined) L.push(a); else for (let i = a; ; i = (i + 1) % 7) { L.push(i); if (i === b) break; } }
     last = L; for (const d of L) if (m[2] === "쉼") days[d] ??= []; else (days[d] ??= []).push(...m[2].match(new RegExp(T, "g")).map(t => t.split("~").map(v => +v.split(":")[0] * 60 + +v.split(":")[1])).map(([a, b]) => [a, b <= a ? b + 1440 : b]));
   }
+  return days;
+}
+function openNow(h, now = new Date()) {
+  if (/^(24시간|늘 열려 있어요)$/.test(h || "")) return { on: true, t: "" };
+  const days = weekOf(h); if (!days) return null;
   const d = (now.getDay() + 6) % 7, n = now.getHours() * 60 + now.getMinutes(), f = v => v === 1440 ? "24:00" : `${String(Math.floor(v / 60) % 24).padStart(2, "0")}:${String(v % 60).padStart(2, "0")}`;
   const y = (days[(d + 6) % 7] || []).find(([, b]) => n + 1440 < b); if (y) return { on: true, t: f(y[1]) };
   if (!days[d]?.length) return { on: false, rest: true }; const c = days[d].find(([a, b]) => n >= a && n < b); if (c) return { on: true, t: f(c[1]), soon: c[1] - n <= 30 };
@@ -451,7 +456,7 @@ function drawNear() {
   const L0 = from ? nearList(from, nearCat, base && base.id) : [];
   $("#v-near").innerHTML = `${bk(`data-v="map"`, "지도")}<div class="top"><h1>${base ? esc(base.ko) + " 근처" : "지금 내 근처"}</h1></div>
   <div class="row from">${me ? `<button class="b ${nearFrom ? "" : "p"}" data-frome>${ic("near")}내 위치</button>` : `<button class="b p" data-gps>${ic("near")}내 위치로 찾기</button>`}<select id="from" aria-label="기준 장소"><option value="">일정에서 고르기</option>${HOME ? `<option value="hotel" ${nearFrom === "hotel" ? "selected" : ""}>숙소</option>` : ""}${today().map((x, i) => `<option value="${esc(x.p)}" ${nearFrom === x.p ? "selected" : ""}>${i + 1}. ${esc(byId[x.p].ko)}</option>`).join("")}</select></div>
-  ${geoErr ? `<p class="hint">${esc(geoErr)}</p>` : ""}${me ? `<label class="al"><span><b>가까워지면 알려주기</b><small>이 사이트를 켜 둔 동안 걸어서 3분 안이면 떠요</small></span><select id="alsel" aria-label="가까워지면 알려주기">${Object.entries(AL).map(([k, t]) => `<option value="${k}" ${alMode === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}<div class="chips">${chips(nearCat, "near")}</div>${nearRows(L0, !base)}`;
+  ${geoErr ? `<p class="hint">${esc(geoErr)}</p>` : ""}${me || APP ? `<label class="al"><span><b>가까워지면 알려주기</b><small>${APP ? "걸어서 3분 안이면 떠요" : "이 사이트를 켜 둔 동안 걸어서 3분 안이면 떠요"}</small></span><select id="alsel" aria-label="가까워지면 알려주기">${Object.entries(AL).map(([k, t]) => `<option value="${k}" ${alMode === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>${APP && alMode !== "off" ? `<button class="b w ${appOn ? "ok" : "p"}" data-appon="${appOn ? 0 : 1}">${appOn ? "화면이 꺼져도 알려주는 중. 끄기" : "화면이 꺼져 있어도 알림 받기"}</button>` : ""}` : ""}<div class="chips">${chips(nearCat, "near")}</div>${nearRows(L0, !base)}`;
 }
 const KO = Object.keys(CATS);
 // mode: ""이면 목록, "pick"이면 한 장씩. part: 고른 종류 안에서 "p" 가게, "i" 살 것·먹을 것·볼 것
@@ -745,15 +750,31 @@ function nearPing(acc) {
   const done = new Set(days.flatMap(d => d.s.filter(s => s.done).map(s => s.p)));
   const L = all().filter(p => !p.approx && !done.has(p.id) && !alSeen.has(k + p.id) && (alMode === "all" || loved("p_" + p.id) || itemsAt(p.id).some(x => loved("i_" + x.id))) && openNow(p.hours)?.on !== false).map(p => [dist(me, p.w), p]).filter(([d]) => d <= 150).sort((a, b) => a[0] - b[0]);
   if (!L.length) return;
-  alAt = now; alSeen = new Set([...alSeen].filter(x => x.startsWith(k))); L.forEach(([, p]) => alSeen.add(k + p.id)); try { localStorage.setItem("ourtrip-alert-seen", JSON.stringify([...alSeen])); } catch {}
+  alAt = now; alSeen = new Set([...alSeen].filter(x => x.startsWith(k))); L.forEach(([, p]) => alSeen.add(k + p.id)); toApp({ type: "seen", ids: L.map(([, p]) => p.id) }); try { localStorage.setItem("ourtrip-alert-seen", JSON.stringify([...alSeen])); } catch {}
   const e = $("#ping"), eat = p => itemsAt(p.id).filter(x => !x.g).slice(0, 2).map(x => x.ko).join(", ");
   e.innerHTML = `<div class="ph2"><b>가까이에 있어요</b><button class="x" data-pingx aria-label="닫기">${ic("x")}</button></div>${L.slice(0, 3).map(([d, p]) => `<button class="go ${p.cat}" data-ping="${esc(p.id)}">${badge(p.cat, imOf(p))}<span class="tx"><b>${esc(p.ko)}</b><span>${esc(eat(p) || p.what)}</span></span><em>${walk(d)}분</em></button>`).join("")}${L.length > 3 ? `<button class="mo" data-pingall>${L.length - 3}곳 더 보기</button>` : ""}`;
   e.hidden = false; try { navigator.vibrate?.([200, 100, 200]); } catch {} clearTimeout(nearPing.h); nearPing.h = setTimeout(() => e.hidden = true, 30000);
 }
+/* ---------- 안드로이드 앱 ----------
+   앱은 이 사이트를 그대로 열고, 화면이 꺼져 있을 때의 알림만 더한다. 앱이 window.tripApp을 이 사이트에만 넣어 준다. */
+const APP = window.tripApp || null; let appOn = false;
+const toApp = o => APP?.postMessage(JSON.stringify(o));
+function appPlaces() {
+  if (!APP || !ORG.places) return; clearTimeout(appPlaces.h);
+  appPlaces.h = setTimeout(() => {
+    const P = RAW.places.p, I = Object.values(RAW.places.i || {}).filter(Boolean), done = new Set(); for (let i = 0; RAW["day" + i]; i++) Object.values(RAW["day" + i].s || {}).forEach(s => s?.done && done.add(s.p));
+    const L = Object.entries(P).filter(([id, p]) => p && CATS[p.cat] && !p.mv && !p.approx && !done.has(id) && Number.isFinite(p.lat)).map(([id, p]) => {
+      const [la, ln] = geo(p.lat, p.lng, cityOf(p)), it = I.filter(x => (x.ps || []).includes(id));
+      return { id, c: cityOf(p), n: p.ko, s: it.filter(x => !x.g).slice(0, 2).map(x => x.ko).join(", ") || p.what || "", la, ln, w: weekOf(p.hours), v: loved("p_" + id) || Object.entries(RAW.places.i || {}).some(([k, x]) => x?.ps?.includes(id) && loved("i_" + k)) };
+    });
+    toApp({ type: "places", mode: alMode, list: L });
+  }, 800);
+}
+if (APP) APP.onmessage = e => { const m = JSON.parse(e.data); if (m.type === "state") { appOn = !!m.on; if (view === "near") draw(); if (m.err) toast(m.err); } else if (m.type === "open" && RAW.places?.p[m.id]) { const p = RAW.places.p[m.id], c = cityOf(p); if (c !== city) setCity(c); closeSheet(); openPlace(m.id); settle(); } else if (m.type === "saved") toast(m.ok ? "내려받기 폴더에 넣었어요" : "저장하지 못했어요"); };
 /* ---------- GPS ---------- */
 function nearCount() { const n = me ? all().filter(p => walk(dist(me, p.w)) <= 10).length : 0; $("#nearbtn span").textContent = n ? `10분 안에 ${n}곳` : "이 근처"; }
 // 여행 중이고 위치를 이미 허용했으면, 열자마자 내 위치부터 찾는다.
-async function autoGps() { const t = new Date(), k = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; if (!days.some(d => d.date === k)) return; try { if ((await navigator.permissions.query({ name: "geolocation" })).state === "granted") gps(); } catch {} }
+async function autoGps() { const t = new Date(), k = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; if (!days.some(d => d.date === k)) return; if (APP) return gps(); try { if ((await navigator.permissions.query({ name: "geolocation" })).state === "granted") gps(); } catch {} }
 function gps() {
   if (!navigator.geolocation) return toast("이 브라우저는 위치를 지원하지 않아요");
   follow = true; $("#locate").classList.add("on");
@@ -803,6 +824,7 @@ document.addEventListener("click", ev => {
   else if (D.when) openWhen(D.when);
   else if (D.whensave) saveWhen(D.whensave);
   else if (D.whenday) moveDay(D.k, +D.whenday);
+  else if (D.appon) toApp({ type: "alert", on: D.appon === "1" });
   else if ("pingx" in D) $("#ping").hidden = true;
   else if (D.ping) { $("#ping").hidden = true; openPlace(D.ping); }
   else if ("pingall" in D) { $("#ping").hidden = true; nearFrom = ""; nearCat = ""; closeSheet(); go("near"); }
@@ -820,6 +842,7 @@ document.addEventListener("click", ev => {
   else if ("pkundo" in D) { const id = pickAt.pop(), n = who(); pickLast = ""; if (id) patchP({ [`w.p_${id}.${n}`]: false, [`v.${id}.${n}`]: 0 }); }
   else if (D.jump) { const [c, k, id] = D.jump.split("|"); if (!$("#mres").hidden) endFind(); if (c !== city) setCity(c); if (k === "p") openPlace(id); else if (k === "i") openItem(id); else openAlt(id); }
   else if (D.goday) { const d = RAW["day" + D.goday], c = cityOf(d); if (c !== city) setCity(c); day = Math.max(0, days.findIndex(x => x.id === +D.goday)); planAlt = planNew = false; go("plan"); }
+  else if ("savejson" in D && APP) toApp({ type: "save", name: "trip-data.json", mime: "application/json", b64: btoa(Array.from(new TextEncoder().encode(JSON.stringify(ORG, null, 1)), c => String.fromCharCode(c)).join("")) });
   else if ("savejson" in D) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(ORG, null, 1)], { type: "application/json" })); a.download = "trip-data.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
   else if (D.alt) openAlt(D.alt);
   else if (D.altuse || D.altoff) { const a = alts().find(x => x.id === (D.altuse || D.altoff)), d = days[a.i]; closeSheet(); if (D.altuse) upd({ s: a.s, title: a.title, bt: d.bt || d.title }, a.i); else upd({ s: d.base || {}, title: d.bt || d.title }, a.i); day = a.i; planAlt = false; go("plan"); toast(D.altuse ? `${dlab(d.date)} 일정을 바꿨어요` : "원래 일정으로 되돌렸어요"); }
@@ -877,7 +900,7 @@ document.addEventListener("click", ev => {
 document.addEventListener("change", e => {
   if (e.target.id === "nname") patchP({ ["nt." + days[day].id]: e.target.value.trim() });
   if (e.target.id === "nt") setTime(e.target.dataset.k, e.target.value);
-  if (e.target.id === "alsel") { alMode = e.target.value; alAt = 0; try { localStorage.setItem("ourtrip-alert", alMode); } catch {} e.target.blur(); }
+  if (e.target.id === "alsel") { alMode = e.target.value; alAt = 0; try { localStorage.setItem("ourtrip-alert", alMode); } catch {} e.target.blur(); appPlaces(); if (APP && alMode === "off") toApp({ type: "alert", on: false }); draw(); }
   if (e.target.id === "from") { nearFrom = e.target.value; e.target.blur(); draw(); }
 });
 document.addEventListener("input", e => {
@@ -911,6 +934,7 @@ async function getFile(id, name, b) {
   try {
     const blob = await Store.file(id, "application/pdf"), f = new File([blob], name, { type: "application/pdf" });
     if (IOS && navigator.canShare?.({ files: [f] })) return await navigator.share({ files: [f] }).catch(() => {});
+    if (APP) { const b64 = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = no; r.readAsDataURL(blob); }); return toApp({ type: "save", name, mime: "application/pdf", b64 }); }
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); toast("내려받았어요: " + name);
   } catch { toast("파일을 받지 못했어요. 인터넷을 확인해 주세요"); } finally { b.disabled = false; }
 }
@@ -1025,6 +1049,6 @@ $("#mfind i").innerHTML = ic("find"); $("#mfind button").innerHTML = ic("x");
 $("#nearbtn").innerHTML = ic("plan") + "<span>이 근처</span>"; $("#locate").innerHTML = ic("near") + "<span>내 위치</span>";
 const sharedIn = new URLSearchParams(location.search), sharedText = ["title", "text", "url"].map(k => sharedIn.get(k)).filter(Boolean).join("\n");
 if (sharedText) history.replaceState(null, "", location.pathname);
-state("loading");
+state("loading"); toApp({ type: "hello" });
 Store.start({ state, error: toast, plan: merge, data(d) { setData(d); if (sharedText && !Store.shared) { Store.shared = true; if (/instagram\.com|youtu\.?be/.test(sharedText)) { dseg = "link"; go("data"); addLink(sharedText); } else { openAdd({ raw: sharedText }); applyShare(); } settle(); } } });
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
