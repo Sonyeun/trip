@@ -380,15 +380,16 @@ function drawNear() {
 }
 const KO = Object.keys(CATS);
 // mode: ""이면 목록, "pick"이면 한 장씩. part: 고른 종류 안에서 "p" 가게, "i" 살 것·먹을 것·볼 것
-let mode = "", part = "p", pickKind = "", pickAt = [], pickLast = "", pickDone = false, onlyLove = false, allSub = "";
+let mode = "", by = "d", part = "p", pickKind = "", pickAt = [], pickLast = "", pickDone = false, onlyLove = false, allSub = "";
 const byLove = k => (a, b) => loved(k + b.id) - loved(k + a.id);
 const dlab = x => { const [y, m, d] = x.split("-").map(Number); return `${m}/${d} ${"일월화수목금토"[new Date(y, m - 1, d).getDay()]}`; };
 const dn = i => days[i]?.date ? dlab(days[i].date) : `${i + 1}일차`;
 const dayTag = d => d ? `<div class="dist day">${dn(d.d)}</div>` : "";
-const catItems = c => Object.values(items).filter(x => x.cat === c), showItems = () => part === "i" && !!allCat && catItems(allCat).length > 0;
+const FOOD = c => c === "meal" || c === "cafe";
+const catItems = c => Object.values(items).filter(x => x.cat === c || (x.eat && x.ps.some(p => byId[p].cat === c))), showItems = () => part === "i" && !!allCat && catItems(allCat).length > 0;
 function allItems() {
   const q = allQ.trim().toLowerCase(), hit = (...t) => !q || found(q, ...t), ord = (a, b) => KO.indexOf(a.cat) - KO.indexOf(b.cat);
-  if (showItems()) return Object.values(items).filter(x => x.cat === allCat && (!onlyLove || loved("i_" + x.id)) && hit(...iText(x), ...x.ps.flatMap(p => [byId[p].ko, byId[p].en, byId[p].al])))
+  if (showItems()) return catItems(allCat).filter(x => true && (!onlyLove || loved("i_" + x.id)) && hit(...iText(x), ...x.ps.flatMap(p => [byId[p].ko, byId[p].en, byId[p].al])))
     .sort((a, b) => byLove("i_")(a, b) || ord(a, b) || a.ko.localeCompare(b.ko, "ko"))
     .map(x => { const d = x.ps.map(planOf).filter(Boolean).sort((a, b) => a.d - b.d)[0]; return `<li class="card ${x.cat === "shop" ? "it" : ""} ${x.cat} ${got(x) ? "done" : ""}">${tick(x)}<button class="go" data-item="${esc(x.id)}">${badge(x.cat, itemIm(x))}<span class="tx"><b>${esc(x.ko)}</b><span>${x.ps[0] ? esc(byId[x.ps[0]].ko) + (x.ps.length > 1 ? ` 외 ${x.ps.length - 1}곳` : "") : "가게를 아직 못 정했어요"}</span></span></button>${dayTag(d)}${heart("i_" + x.id)}</li>`; }).join("") || `<li class="none">${onlyLove ? "아직 ♥한 것이 없어요." : "찾는 것이 없어요."}</li>`;
   return all().filter(p => (!allCat || p.cat === allCat) && (!allSub || kind(p) === allSub) && (!onlyLove || loved("p_" + p.id)) && hit(...pText(p), kind(p), ...itemsAt(p.id).flatMap(x => [x.ko, x.en, x.al, x.zh])))
@@ -437,18 +438,39 @@ const tile = (x, here) => { const im = itemIm(x); return `<li class="${x.cat} ${
 const mini = p => { const im = imOf(p), d = planOf(p.id), n = shotsOf(p).length, y = linksOf(p.id).map(([, l]) => ytId(l.url)).find(Boolean); return `<li class="${p.cat}"><button class="im" data-open="${esc(p.id)}" aria-label="${esc(p.ko)} 카드 보기">${ic(p.cat)}${im ? pic(imgUrl(im, 330)) : y ? pic(`https://i.ytimg.com/vi/${y}/mqdefault.jpg`) : ""}${d ? `<i class="l">${dn(d.d)}</i>` : ""}${n > 1 ? `<i>${n}장</i>` : ""}</button><button class="go" data-open="${esc(p.id)}"><span class="tx"><b>${esc(p.ko)}</b><em>${esc(kind(p))}</em></span></button>${heart("p_" + p.id)}</li>`; };
 // 살 것: 가게별로 묶어서 그 가게에서 살 것을 한 번에 보여준다.
 function drawBuy() {
-  const X = catItems("shop").filter(x => (!onlyLove || loved("i_" + x.id)) && (!allQ.trim() || found(allQ, ...iText(x), ...x.ps.flatMap(p => [byId[p].ko, byId[p].en, byId[p].al])))).sort((a, b) => got(a) - got(b) || byLove("i_")(a, b) || !!b.top - !!a.top || a.ko.localeCompare(b.ko, "ko")), G = {};
+  const X = catItems("shop").filter(itemHit).sort((a, b) => got(a) - got(b) || byLove("i_")(a, b) || !!b.top - !!a.top || a.ko.localeCompare(b.ko, "ko")), G = {};
   if (!X.length) return `<p class="none">${onlyLove ? "아직 ♥한 것이 없어요." : "찾는 것이 없어요."}</p>`;
+  if (by === "d") return `<ul class="buy">${X.map(x => tile(x)).join("")}</ul>`;
   for (const x of X) if (x.ps.length) for (const q of x.ps) (G[q] ??= []).push(x); else (G[""] ??= []).push(x);
   const K = Object.keys(G).sort((a, b) => !a - !b || G[b].length - G[a].length || byId[a].ko.localeCompare(byId[b].ko, "ko"));
   return K.map(q => `<section class="bs">${q ? `<button class="shopbar" data-open="${esc(q)}">${badge(byId[q].cat, imOf(byId[q]))}<span class="tx"><b>${esc(byId[q].ko)}</b><span>${esc(byId[q].what)}</span></span><em>${G[q].length}개</em></button>` : `<div class="shopbar"><span class="badge">${ic("shop")}</span><span class="tx"><b>큰 마트</b><span>따룬파 같은 마트에서 팔아요</span></span><em>${G[q].length}개</em></div>`}<ul class="buy">${G[q].map(x => tile(x, true)).join("")}</ul></section>`).join("");
 }
 // 종류를 먼저 고르고, 그 안에서 가게와 살 것(먹을 것, 볼 것)을 오간다.
-const allList = () => showItems() ? allCat === "shop" ? drawBuy() : `<ul class="cards">${allItems()}</ul>` : `<ul class="cards minis">${allItems()}</ul>`;
+const itemHit = x => (!onlyLove || loved("i_" + x.id)) && (!allQ.trim() || found(allQ, ...iText(x), x.fam, ...x.ps.flatMap(p => [byId[p].ko, byId[p].en, byId[p].al])));
+const NONE = () => `<p class="none">${onlyLove ? "아직 ♥한 것이 없어요." : "찾는 것이 없어요."}</p>`;
+const when = p => { const d = planOf(p); return d ? d.d * 100 + parseInt(d.t || "99") : 9999; }, byPlan = (a, b) => when(a) - when(b) || byId[a].ko.localeCompare(byId[b].ko, "ko");
+// 음식 한 줄. here가 있으면 그 가게 안에서 보는 것이라 가게 이름을 빼고 그 집 가격과 설명을 쓴다.
+const dish = (x, here) => { const a = here ? x.at?.[here] || {} : {}, im = (x.sh?.length || x.im) && itemIm(x), sub = [a.z || x.zh, a.price || (here && x.price)].filter(Boolean).join(" · "); return `<li class="dish ${x.cat}"><button class="go" data-item="${esc(x.id)}">${im ? `<span class="th">${pic(imgUrl(im, 250))}</span>` : ""}<span class="tx"><b>${esc(x.ko)}</b>${sub ? `<span>${esc(sub)}</span>` : ""}${here && a.w ? `<span>${esc(a.w)}</span>` : ""}</span></button>${heart("i_" + x.id)}${here ? "" : `<div class="at">${[...x.ps].sort(byPlan).map(p => { const d = planOf(p); return `<button data-open="${esc(p)}">${esc(byId[p].ko)}${d ? `<i>${dn(d.d)}</i>` : ""}</button>`; }).join("") || `<span>${esc(x.any || "가게 확인 전")}</span>`}</div>`}</li>`; };
+// 먹을 것: 음식별(같은 음식을 파는 집끼리)이나 가게별로 본다.
+function drawFood() {
+  const X = catItems(allCat).filter(x => !x.g).filter(itemHit), D = catItems(allCat).filter(x => x.g).filter(itemHit);
+  if (!X.length && !D.length) return NONE();
+  const dis = D.length ? `<section class="fs2"><h3>디즈니랜드 안 <small>${D.length}</small></h3><ul class="menu">${D.map(x => dish(x, x.ps[0])).join("")}</ul></section>` : "";
+  if (by === "d") {
+    const G = {}; for (const x of X) (x.ps.length ? G[x.fam || x.ko] ??= [] : G["~"] ??= []).push(x);
+    const n = L => new Set(L.flatMap(x => x.ps)).size;
+    return Object.entries(G).sort(([a, A], [b, B]) => (a === "~") - (b === "~") || n(B) - n(A) || a.localeCompare(b, "ko")).map(([k, L]) => `<section class="fs2"><h3>${k === "~" ? "가게를 아직 확인 못 한 것" : esc(k)}${k === "~" ? "" : ` <small>가게 ${n(L)}곳</small>`}</h3><ul class="menu">${L.sort((a, b) => b.ps.length - a.ps.length || a.ko.localeCompare(b.ko, "ko")).map(x => dish(x)).join("")}</ul></section>`).join("") + dis;
+  }
+  const G = {}; for (const x of X) for (const p of x.ps) if (byId[p].cat === allCat) (G[p] ??= []).push(x);
+  const no = allQ.trim() || onlyLove ? [] : all().filter(p => p.cat === allCat && !G[p.id]).map(p => p.id).sort(byPlan);
+  return Object.keys(G).sort(byPlan).map(p => `<section class="fs2">${shopBar(p)}<ul class="menu">${G[p].map(x => dish(x, p)).join("")}</ul></section>`).join("") + dis + (no.length ? `<section class="fs2"><h3>메뉴를 아직 확인 못 한 가게 <small>${no.length}</small></h3><div class="at">${no.map(p => `<button data-open="${esc(p)}">${esc(byId[p].ko)}</button>`).join("")}</div></section>` : "");
+}
+const shopBar = (q, n) => { const p = byId[q], d = planOf(q); return `<button class="shopbar ${p.cat}" data-open="${esc(q)}">${badge(p.cat, imOf(p))}<span class="tx"><b>${esc(p.ko)}</b><span>${esc(p.what)}</span></span>${n ? `<em>${n}</em>` : d ? `<div class="dist day">${dn(d.d)}</div>` : ""}</button>`; };
+const allList = () => showItems() ? FOOD(allCat) ? drawFood() : allCat === "shop" ? drawBuy() : `<ul class="cards">${allItems()}</ul>` : `<ul class="cards minis">${allItems()}</ul>`;
 function drawAll() {
   if (mode === "pick") { $("#v-all").innerHTML = bk(`data-mode="list"`, "목록") + drawPick(); return; }
   const n = allCat ? catItems(allCat).length : 0, left = pickPool("").filter(p => !myPick(p.id)).length;
-  $("#v-all").innerHTML = `<div class="find"><input id="q" type="search" placeholder="한글이나 영어로 검색" aria-label="검색" value="${esc(allQ)}"><button class="b" data-add>${ic("plus")}추가</button></div><div class="chips"><button class="lv" data-only aria-pressed="${onlyLove}" aria-label="♥만 보기">${ic("all")}</button>${chips(allCat, "all")}</div>${n ? `<div class="seg" role="group" aria-label="무엇을 볼까요">${[["p", allCat === "see" ? "장소" : "가게", all().filter(p => p.cat === allCat).length], ["i", VERB[allCat][0], n]].map(([k, t, c]) => `<button data-part="${k}" aria-pressed="${part === k}">${t} <small>${c}</small></button>`).join("")}</div>` : ""}${allCat && !showItems() ? subChips() : ""}${!allCat && left ? `<button class="pkgo" data-mode="pick"><b>한 장씩 넘기며 고르기</b><span>남은 곳 ${left}</span></button>` : ""}<div id="alist">${allList()}</div>${Store.cloud ? "" : `<p class="hint">미리보기라서 이 기기에만 저장돼요.</p>`}`;
+  $("#v-all").innerHTML = `<div class="find"><input id="q" type="search" placeholder="한글이나 영어로 검색" aria-label="검색" value="${esc(allQ)}"><button class="b" data-add>${ic("plus")}추가</button></div><div class="chips"><button class="lv" data-only aria-pressed="${onlyLove}" aria-label="♥만 보기">${ic("all")}</button>${chips(allCat, "all")}</div>${n ? `<div class="seg" role="group" aria-label="무엇을 볼까요">${[["p", allCat === "see" ? "장소" : "가게", all().filter(p => p.cat === allCat).length], ["i", VERB[allCat][0], n]].map(([k, t, c]) => `<button data-part="${k}" aria-pressed="${part === k}">${t} <small>${c}</small></button>`).join("")}</div>` : ""}${showItems() && allCat !== "see" ? `<div class="by" role="group" aria-label="묶는 방법">${[["d", allCat === "shop" ? "물건별" : "음식별"], ["p", "가게별"]].map(([k, t]) => `<button data-by="${k}" aria-pressed="${by === k}">${t}</button>`).join("")}</div>` : ""}${allCat && !showItems() ? subChips() : ""}${!allCat && left ? `<button class="pkgo" data-mode="pick"><b>한 장씩 넘기며 고르기</b><span>남은 곳 ${left}</span></button>` : ""}<div id="alist">${allList()}</div>${Store.cloud ? "" : `<p class="hint">미리보기라서 이 기기에만 저장돼요.</p>`}`;
 }
 const TABS = [["map", "지도"], ["plan", "일정"], ["all", "가고 싶은 곳"], ["data", "예약·메모"]];
 function draw() {
@@ -527,8 +549,8 @@ function details(p, s) {
   const L = linksOf(p.id), d = (t, v) => v ? `<dt>${t}</dt><dd>${esc(v)}</dd>` : "", I = itemsAt(p.id);
   return `${p.why ? `<p class="why">${esc(p.why)}</p>` : ""}
   ${p.course?.length ? `<h3 class="sec">이 순서로 돌아요</h3><ol class="course">${p.course.map(x => x.split("|")).map(([t, a, m]) => `<li><time>${esc(t)}</time><span><b>${esc(a)}</b>${m ? `<small>${esc(m)}</small>` : ""}</span></li>`).join("")}</ol>` : ""}
-  ${I.some(x => x.g) ? grouped(I) : I.length ? `<h3 class="sec">여기서 ${herePart(p.id)} ${I.length}</h3><ul class="buy in">${I.map(x => tile(x, true)).join("")}</ul>` : ""}
-  ${p.order && !I.length ? `<div class="order"><small>${p.cat === "meal" || p.cat === "cafe" ? "이거 시켜요" : "이거 해요"}</small>${esc(p.order)}</div>` : ""}
+  ${I.some(x => x.g) ? grouped(I) : I.length ? [I.filter(x => FOOD(x.cat) || x.eat), I.filter(x => !FOOD(x.cat) && !x.eat)].map((L, i) => L.length ? `<h3 class="sec">여기서 ${i ? [...new Set(L.map(x => VERB[x.cat][0]))].join(" · ") : "먹을 것"} ${L.length}</h3>${i ? `<ul class="buy in">${L.map(x => tile(x, true)).join("")}</ul>` : `<ul class="menu">${L.map(x => dish(x, p.id)).join("")}</ul>`}` : "").join("") : ""}
+  ${p.order && !I.length ? `<div class="order"><small>${FOOD(p.cat) ? "적어 둔 메뉴 · 아직 확인 전" : "이거 해요"}</small>${esc(p.order)}</div>` : ""}
   ${p.tip ? `<p class="tip">${esc(p.tip)}</p>` : ""}
   <dl>${d("일정", s && s.t)}${d("가격", p.price)}${d("영업", p.hours)}${d("예약", p.book)}${d("주소", p.addr)}${me ? d("거리", "여기서 " + fmt(dist(me, p.w))) : HOME ? d("거리", "숙소에서 직선 " + fmt(dist(HOME.w, p.w))) : ""}</dl>
   ${L.length ? `<h3 class="sec">이 곳이 나온 글 ${L.length}</h3><div class="todo refs">${L.map(([i, l]) => refRow(i, l, p.id)).join("")}</div>` : ""}
@@ -560,7 +582,7 @@ function openItem(id) {
   ${itemMedia(x)}${x.why ? `<p class="what">${esc(x.why)}</p>` : ""}
   <button class="love" data-love="${k}" aria-pressed="${loved(k)}">${ic("all")}${loveText(k)}</button>
   <dl>${x.price ? `<dt>${x.g && x.cat === "see" ? "정보" : "가격"}</dt><dd>${esc(x.price)}</dd>` : ""}${x.au ? `<dt>호주</dt><dd>${esc(x.au)}</dd>` : ""}<dt>출처</dt><dd>${(x.src || []).filter(okUrl).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">글 ${i + 1}</a>`).join(" · ") || (x.mine ? `${esc(x.by || "우리")} 직접 추가` : "확인 전")}</dd></dl>
-  <h3 class="sec">${VERB[x.cat][2]}</h3><div class="todo ${x.cat}">${S.map(({ p, pl, m }) => `<div><button class="go" data-open="${esc(p.id)}"><span class="tx"><b>${esc(p.ko)}</b><span>${pl ? `${dn(pl.d)} ${esc(pl.t || "")}` : "일정에 없음"}</span></span></button>${from && m > 0 ? `<div class="dist">${fmt(m)}</div>` : ""}</div>`).join("") || `<p class="hint">아직 못 정했어요.</p>`}</div>
+  <h3 class="sec">${VERB[x.eat ? "cafe" : x.cat][2]} ${S.length || ""}</h3><div class="todo ${x.cat}">${S.map(({ p, pl, m }) => `<div><button class="go" data-open="${esc(p.id)}"><span class="tx"><b>${esc(p.ko)}</b><span>${[pl ? `${dn(pl.d)} ${esc(pl.t || "")}` : "일정에 없음", esc(x.at?.[p.id]?.price)].filter(Boolean).join(" · ")}</span>${x.at?.[p.id]?.w ? `<span>${esc(x.at[p.id].w)}</span>` : ""}</span></button>${(x.at?.[p.id]?.src || []).filter(okUrl).slice(0, 1).map(u => `<a class="b on" href="${esc(u)}" target="_blank" rel="noopener">근거</a>`).join("")}${from && m > 0 ? `<div class="dist">${fmt(m)}</div>` : ""}</div>`).join("") || `<p class="hint">${esc(x.any || "파는 가게를 아직 확인하지 못했어요.")}</p>`}</div>
   ${S.map(({ p }) => [p, itemsAt(p.id).filter(y => y.id !== id)]).filter(([, a]) => a.length).slice(0, 3).map(([p, a]) => `<h3 class="sec">${esc(p.ko)}에서 같이 볼 것 ${a.length}</h3><ul class="buy strip">${a.map(y => tile(y, true)).join("")}</ul>`).join("")}
   ${L.length ? `<h3 class="sec">나온 링크</h3><div class="todo">${L.map(([i, l]) => linkRow(i, l)).join("")}</div>` : ""}
   <div class="row">${S.length ? `<button class="b p w" data-showon="i:${esc(id)}">${ic("map")}지도에서 보기</button>` : ""}${x.cat === "shop" ? `<button class="b ok w" data-tick="${esc(id)}">${ic("check")}${got(x) ? "표시 지우기" : VERB[x.cat][1]}</button>` : ""}</div>
@@ -707,6 +729,7 @@ document.addEventListener("click", ev => {
   else if ("mqx" in D) endFind();
   else if (D.mode) { mode = D.mode === "pick" ? "pick" : ""; go("all"); }
   else if (D.part) { part = D.part; draw(); }
+  else if (D.by) { by = D.by; draw(); }
   else if ("only" in D) { onlyLove = !onlyLove; draw(); }
   else if ("addlink" in D) { const v = $("#lurl"); const t = v.value; v.value = ""; addLink(t); }
   else if (D.delitem) { closeSheet(); patchP({ ["i." + D.delitem]: DEL }); }
