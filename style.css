@@ -210,3 +210,8 @@ header{border-top:4px solid var(--ct)}.cth{margin:0;font-size:26px;line-height:1
 #v-data>.hint.sum{margin-top:10px}#v-data .sec{margin-top:26px}
 .big{display:block;padding:0;background:#111}.bigs{display:flex;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}.bigs figure{flex:0 0 100%;margin:0;height:100%;scroll-snap-align:center;display:flex;flex-direction:column;padding:calc(56px + env(safe-area-inset-top)) 0 calc(12px + env(safe-area-inset-bottom))}.bz{flex:1;min-height:0;overflow:auto;display:grid;place-items:center}.big .bz img{width:100%;height:100%;max-height:none;min-height:0;object-fit:contain;border-radius:0}.bz.zoom{display:block}.big .bz.zoom img{width:220%;max-width:none;height:auto}.bigs figcaption{color:#fff;text-align:center;font-size:15px;padding-top:9px;min-height:32px}
 .big .x{position:absolute;right:10px;top:calc(6px + env(safe-area-inset-top));margin:0;float:none}
+
+.find{display:flex;gap:8px}.find input{flex:1;min-width:0}.find .b{flex:none;padding:0 16px 0 12px}#v-data .find{margin-top:14px}#v-data .bk+.find{margin-top:0}
+.seg small{font-size:13px;font-weight:600;color:var(--sub)}#v-all>.seg{margin:2px 0 14px}#v-all .chips.subs{margin-top:-2px}#v-all .bs:first-child{margin-top:4px}
+#v-data .doc .fly{padding:0;margin:8px 0 2px}#v-data .doc .fly li{padding:7px 0}#v-data .doc .fly li:first-child{border:0}#v-data .flat.td{margin-top:14px}.flat li:first-child{border:0}
+.chips button:not(.lv)>.ic{display:none}.chips button{padding:0 12px}.chips{gap:6px}.view>.chips.subs{position:relative}
