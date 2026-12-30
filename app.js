@@ -451,7 +451,7 @@ const grouped = I => { const G = {}; [...I].sort((a, b) => loved("i_" + b.id) - 
 function details(p, s) {
   const L = linksOf(p.id), d = (t, v) => v ? `<dt>${t}</dt><dd>${esc(v)}</dd>` : "", I = itemsAt(p.id);
   return `${p.why ? `<p class="why">${esc(p.why)}</p>` : ""}
-  ${p.course?.length ? `<h3 class="sec">이 순서로 돌아요</h3><ol class="course">${p.course.map(([t, a, m]) => `<li><time>${esc(t)}</time><span><b>${esc(a)}</b>${m ? `<small>${esc(m)}</small>` : ""}</span></li>`).join("")}</ol>` : ""}
+  ${p.course?.length ? `<h3 class="sec">이 순서로 돌아요</h3><ol class="course">${p.course.map(x => x.split("|")).map(([t, a, m]) => `<li><time>${esc(t)}</time><span><b>${esc(a)}</b>${m ? `<small>${esc(m)}</small>` : ""}</span></li>`).join("")}</ol>` : ""}
   ${I.some(x => x.g) ? grouped(I) : I.length ? `<h3 class="sec">여기서 ${herePart(p.id)} ${I.length}</h3><ul class="buy in">${I.map(x => tile(x, true)).join("")}</ul>` : ""}
   ${p.order && !I.length ? `<div class="order"><small>${p.cat === "meal" || p.cat === "cafe" ? "이거 시켜요" : "이거 해요"}</small>${esc(p.order)}</div>` : ""}
   ${p.tip ? `<p class="tip">${esc(p.tip)}</p>` : ""}
