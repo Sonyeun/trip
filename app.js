@@ -943,12 +943,13 @@ async function prefetch() { for (const d of docs()) for (const [i, t] of [...d.s
 const flyList = () => `<ul class="dl fly">${(trip().fly || []).map(f => `<li class="pl"><b>${esc(f.d)} ${esc(f.t)}</b><span>${esc(f.a)}, ${esc(f.m)}</span></li>`).join("")}</ul>`;
 // 주의할 것: 그날 일정 위에 보이고, '준비할 것' 아래에 모두 모인다.
 const warns = () => trip().warn || [];
-const dayWarn = () => { const W = warns().filter(w => w.d === undefined ? w.p && today().some(s => s.p === w.p) : w.d === days[day].id && (!w.p || today().some(s => s.p === w.p))); return W.length ? `<section class="warns"><h2>주의할 것</h2><ul>${W.map(w => `<li><span>${esc(w.t)}</span>${rm ? rx("w", w.id) : ""}</li>`).join("")}</ul></section>` : ""; };
+const dayWarn = () => { const W = warns().filter(w => w.d === undefined ? w.p && today().some(s => s.p === w.p) : w.d === days[day].id && (!w.p || today().some(s => s.p === w.p))), box = (t, L, c = "") => L.length ? `<section class="warns${c}"><h2>${t}</h2><ul>${L.map(w => `<li><span>${esc(w.t)}</span>${rm ? rx("w", w.id) : ""}</li>`).join("")}</ul></section>` : ""; return box("챙길 것", W.filter(w => w.k === "pack"), " pack") + box("주의할 것", W.filter(w => w.k !== "pack")); };
 function warnList() {
   const at = RAW.places?.p || {}, G = {}, row = w => { const D = w.d !== undefined && RAW["day" + w.d]; return `<li><span>${D && w.d !== 13 ? `<b>${dlab(D.date)}</b> ` : ""}${esc(w.t)}</span>${rm ? rx("w", w.id) : ""}</li>`; };
   const g = w => w.d === 13 ? "집에 오는 날" : w.d !== undefined ? CITY[w.d < 4 ? "sha" : w.d < 9 ? "bne" : "gc"].name : w.p && at[w.p] ? CITY[cityOf(at[w.p])].name : "늘 알아둘 것";
-  [...warns()].sort((a, b) => (a.d ?? 99) - (b.d ?? 99)).forEach(w => (G[g(w)] ??= []).push(w));
-  return ["늘 알아둘 것", ...Object.values(CITY).map(c => c.name), "집에 오는 날"].filter(k => G[k]).map((k, i) => `<section class="warns all">${i ? "" : "<h2>주의할 것</h2>"}<h3>${esc(k)}</h3><ul>${G[k].map(row).join("")}</ul></section>`).join("");
+  const K = warns().filter(w => w.k === "pack").sort((a, b) => a.d - b.d), pack = K.length ? `<section class="warns pack"><h2>그날 챙길 것</h2><ul>${K.map(w => { const D = RAW["day" + w.d]; return `<li><span>${D ? `<b>${dlab(D.date)}</b> ` : ""}${esc(w.t)}</span>${rm ? rx("w", w.id) : ""}</li>`; }).join("")}</ul></section>` : "";
+  warns().filter(w => w.k !== "pack").sort((a, b) => (a.d ?? 99) - (b.d ?? 99)).forEach(w => (G[g(w)] ??= []).push(w));
+  return pack + ["늘 알아둘 것", ...Object.values(CITY).map(c => c.name), "집에 오는 날"].filter(k => G[k]).map((k, i) => `<section class="warns all">${i ? "" : "<h2>주의할 것</h2>"}<h3>${esc(k)}</h3><ul>${G[k].map(row).join("")}</ul></section>`).join("");
 }
 // 앞으로 쓸 돈: 이미 낸 것은 뺀 어림값
 const moneyBox = () => { const m = trip().money; return m ? `<section class="money"><h2>앞으로 쓸 돈 <b>${esc(m.sum)}</b></h2><p>${esc(m.sub)}</p><ul>${Object.values(m.rows).map(r => `<li><span>${esc(r.a)}${r.m ? `<small>${esc(r.m)}</small>` : ""}</span><b>${esc(r.v)}</b></li>`).join("")}</ul><p>${esc(m.note)}</p></section>` : ""; };
