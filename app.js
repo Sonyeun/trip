@@ -945,10 +945,13 @@ const flyList = () => `<ul class="dl fly">${(trip().fly || []).map(f => `<li cla
 const warns = () => trip().warn || [];
 const dayWarn = () => { const W = warns().filter(w => w.d === undefined ? w.p && today().some(s => s.p === w.p) : w.d === days[day].id && (!w.p || today().some(s => s.p === w.p))); return W.length ? `<section class="warns"><h2>주의할 것</h2><ul>${W.map(w => `<li><span>${esc(w.t)}</span>${rm ? rx("w", w.id) : ""}</li>`).join("")}</ul></section>` : ""; };
 function warnList() {
-  const row = w => { const D = w.d !== undefined && RAW["day" + w.d]; return `<li><span>${D ? `<b>${dlab(D.date)}</b> ` : ""}${esc(w.t)}</span>${rm ? rx("w", w.id) : ""}</li>`; };
-  const W = [...warns()].sort((a, b) => (a.d ?? (a.p ? 99 : -1)) - (b.d ?? (b.p ? 99 : -1)));
-  return W.length ? `<section class="warns all"><h2>주의할 것</h2><ul>${W.map(row).join("")}</ul></section>` : "";
+  const at = RAW.places?.p || {}, G = {}, row = w => { const D = w.d !== undefined && RAW["day" + w.d]; return `<li><span>${D && w.d !== 13 ? `<b>${dlab(D.date)}</b> ` : ""}${esc(w.t)}</span>${rm ? rx("w", w.id) : ""}</li>`; };
+  const g = w => w.d === 13 ? "집에 오는 날" : w.d !== undefined ? CITY[w.d < 4 ? "sha" : w.d < 9 ? "bne" : "gc"].name : w.p && at[w.p] ? CITY[cityOf(at[w.p])].name : "늘 알아둘 것";
+  [...warns()].sort((a, b) => (a.d ?? 99) - (b.d ?? 99)).forEach(w => (G[g(w)] ??= []).push(w));
+  return ["늘 알아둘 것", ...Object.values(CITY).map(c => c.name), "집에 오는 날"].filter(k => G[k]).map((k, i) => `<section class="warns all">${i ? "" : "<h2>주의할 것</h2>"}<h3>${esc(k)}</h3><ul>${G[k].map(row).join("")}</ul></section>`).join("");
 }
+// 앞으로 쓸 돈: 이미 낸 것은 뺀 어림값
+const moneyBox = () => { const m = trip().money; return m ? `<section class="money"><h2>앞으로 쓸 돈 <b>${esc(m.sum)}</b></h2><p>${esc(m.sub)}</p><ul>${Object.values(m.rows).map(r => `<li><span>${esc(r.a)}${r.m ? `<small>${esc(r.m)}</small>` : ""}</span><b>${esc(r.v)}</b></li>`).join("")}</ul><p>${esc(m.note)}</p></section>` : ""; };
 // 준비할 것: 미리 정리한 것(trip.book)과 직접 넣은 것(places.td). 메모는 places.tn[id]에 따로 둬서 새 자료가 들어와도 남는다.
 const todos = () => [...(trip().book || []), ...Object.entries(RAW.places?.td || {}).filter(([, x]) => x?.a).sort((a, b) => a[1].at - b[1].at).map(([id, x]) => ({ ...x, id, mine: true }))], tnote = id => RAW.places?.tn?.[id] || "";
 const todoLeft = () => todos().filter(b => !C[b.id]);
@@ -956,7 +959,7 @@ const drawBook = () => `<ul class="docs">${docs().map(d => `<li class="doc">${rm
 const todoRow = b => `<li class="ck ${C[b.id] ? "off" : ""}">${rm ? "" : `<button class="chk" data-tick="${esc(b.id)}" aria-pressed="${!!C[b.id]}" aria-label="${esc(b.a)} 했어요">${ic("check")}</button>`}<button class="go" data-todo="${esc(b.id)}"><span class="tx"><b>${esc(b.a)}</b>${b.m ? `<span>${esc(b.m)}</span>` : ""}${tnote(b.id) ? `<span class="tn">${linkify(tnote(b.id))}</span>` : ""}${b.mine && b.by ? `<span>${esc(b.by)} 추가</span>` : ""}</span>${rm ? "" : ic("memo")}</button>${rm ? rx("b", b.id) : ""}</li>`;
 const todoList = () => { const G = {}; todos().forEach(b => (G[C[b.id] ? "다 한 것" : b.mine ? "우리가 추가한 것" : b.g || "그 밖에"] ??= []).push(b)); const last = k => k === "다 한 것";
   return Object.entries(G).sort(([a], [b]) => last(a) - last(b) || (b === "우리가 추가한 것") - (a === "우리가 추가한 것")).map(([k, L]) => `<li class="gh">${esc(k)} <small>${L.length}</small></li>${L.map(todoRow).join("")}`).join("") || `<li class="none">준비할 것이 없어요.</li>`; };
-const drawTodo = () => `<form id="tdf" class="find"><input id="tdin" maxlength="80" enterkeyhint="done" autocomplete="off" placeholder="예: 유심 사기" aria-label="준비할 것 추가"><button class="b p">${ic("plus")}추가</button></form><ul class="dl flat td" id="tdlist">${todoList()}</ul>${warnList()}`;
+const drawTodo = () => `<form id="tdf" class="find"><input id="tdin" maxlength="80" enterkeyhint="done" autocomplete="off" placeholder="예: 유심 사기" aria-label="준비할 것 추가"><button class="b p">${ic("plus")}추가</button></form><ul class="dl flat td" id="tdlist">${todoList()}</ul>${warnList()}${moneyBox()}`;
 function openTodo(id) {
   const b = todos().find(x => x.id === id); if (!b) return;
   sheet(`${b.mine ? `<h2 class="st">준비할 것</h2><input id="tdname" maxlength="80" value="${esc(b.a)}" aria-label="준비할 것 이름">` : `<h2 class="st">${esc(b.a)}</h2>${b.m ? `<p class="hint">${esc(b.m)}</p>` : ""}`}<label for="medit">메모</label><textarea id="medit" rows="4" maxlength="1000" placeholder="예: 둘이 같이 하기, 가격, 링크">${esc(tnote(id))}</textarea>
