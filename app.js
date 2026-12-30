@@ -12,6 +12,7 @@ const IC = {
   plan: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.500 6h.01M4.500 12h.01M4.500 18h.01"/>',
   near: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 1.500V5M12 19v3.500M1.500 12H5M19 12h3.500"/>',
   all: '<path d="M12 20S3.500 14.700 3.500 8.900A4.600 4.600 0 0 1 12 6.400a4.600 4.600 0 0 1 8.500 2.500C20.500 14.700 12 20 12 20z"/>',
+  data: '<path d="M4 7h6l2 2h8v10H4z"/><path d="M8 13h8M8 16h5"/>',
   home: '<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-6h4v6"/>',
   check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', link: '<path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>', play: '<path d="M7 4.500v15l12-7.500z"/>', find: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>', up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>', plus: '<path d="M12 5v14M5 12h14"/>',
 };
@@ -435,19 +436,19 @@ function drawAll() {
     ? `<div class="row from"><input id="lurl" type="url" inputmode="url" placeholder="링크 붙여넣기" aria-label="인스타나 유튜브 링크"><button class="b p" data-addlink>${ic("plus")}넣기</button></div><p class="hint">모아둔 뒤 채팅에서 "링크 정리해줘"라고 하면 돼요.</p><ul class="cards">${linkCards()}</ul>`
     : `<div class="row from"><input id="q" type="search" placeholder="국수, 커피, 향수" aria-label="검색" value="${esc(allQ)}"><button class="b p" data-add>${ic("plus")}추가</button></div><div class="chips"><button class="lv" data-only aria-pressed="${onlyLove}" aria-label="♥만 보기">${ic("all")}</button>${chips(allCat, "all")}</div>${mode === "shop" && allCat ? subChips() : ""}<ul class="cards ${mode === "shop" ? "minis" : ""}">${allItems()}</ul>`) + (Store.cloud ? "" : `<p class="hint">미리보기라서 이 기기에만 저장돼요.</p>`);
 }
-const TABS = [["map", "지도"], ["plan", "일정"], ["near", "이 근처"], ["all", "가고 싶은 곳"]];
+const TABS = [["map", "지도"], ["plan", "일정"], ["near", "이 근처"], ["all", "가고 싶은 곳"], ["data", "자료"]];
 function draw() {
   if (!days.length || $("#app").hidden) return;
   const sc = $("#days").scrollLeft;
   $("#days").innerHTML = days.map((d, i) => `<button data-day="${i}" ${i === day ? 'aria-current="true"' : ""}><b>${d.date ? dlab(d.date) : `${i + 1}일차`}</b><span>${esc(planNew && (view === "plan" || focusId === NEW) ? names[i] || (nd[i].length ? nd[i].length + "곳" : "비어 있음") : d.title || (d.s.length ? d.s.length + "곳" : "비어 있음"))}</span></button>`).join("");
-  $("#city").innerHTML = Object.entries(CITY).map(([k, c]) => `<button data-city="${k}" aria-pressed="${k === city}">${c.name}</button>`).join(""); document.body.dataset.town = city; $("#days").hidden = view === "all"; $("#days").scrollLeft = sc;
+  $("#city").innerHTML = Object.entries(CITY).map(([k, c]) => `<button data-city="${k}" aria-pressed="${k === city}">${c.name}</button>`).join(""); document.body.dataset.town = city; $("#days").hidden = view === "all" || view === "data"; $("#city").hidden = view === "data"; $("#days").scrollLeft = sc;
   $("#tabs").innerHTML = TABS.map(([k, t]) => `<button data-v="${k}" ${view === k ? 'aria-current="page"' : ""}>${ic(k)}<span>${t}</span></button>`).join("");
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== "v-" + view);
   if (view === "map") { $("#mapcats").innerHTML = chips(mapCat, "map"); map.invalidateSize(); drawMap(); drawNow(); return; }
   const v = $("#v-" + view), y = v.scrollTop, typing = document.activeElement?.id === "q" && mode !== "link", lurl = $("#lurl")?.value;
   const ae = document.activeElement?.id;
   if (view === "plan" && planNew && (ae === "nq" || ae === "nname")) { $("#nlist").innerHTML = newList(); $("#npick").innerHTML = newPicks(); }
-  else if (view === "plan") drawPlan(); if (view === "near") drawNear(); if (view === "all") typing && (mode === "shop" || mode === "list") ? v.querySelector(".cards").innerHTML = allItems() : drawAll();
+  else if (view === "plan") drawPlan(); if (view === "near") drawNear(); if (view === "data") { if (ae === "dq") $("#dlist").innerHTML = dataList(); else drawData(); } if (view === "all") typing && (mode === "shop" || mode === "list") ? v.querySelector(".cards").innerHTML = allItems() : drawAll();
   if (lurl && $("#lurl")) $("#lurl").value = lurl;
   v.scrollTop = y;
 }
@@ -601,6 +602,9 @@ document.addEventListener("click", ev => {
   else if ("pkres" in D) { pickDone = !pickDone; go("all"); }
   else if (D.pk2) doPick(D.id, +D.pk2);
   else if ("pkundo" in D) { const id = pickAt.pop(), n = who(); pickLast = ""; if (id) patchP({ [`w.p_${id}.${n}`]: false, [`v.${id}.${n}`]: 0 }); }
+  else if (D.jump) { const [c, k, id] = D.jump.split("|"); if (c !== city) setCity(c); if (k === "p") openPlace(id); else if (k === "i") openItem(id); else openAlt(id); }
+  else if (D.goday) { const d = RAW["day" + D.goday], c = cityOf(d); if (c !== city) setCity(c); day = Math.max(0, days.findIndex(x => x.id === +D.goday)); planAlt = planNew = false; go("plan"); }
+  else if ("savejson" in D) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(RAW, null, 1)], { type: "application/json" })); a.download = "trip-data.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
   else if (D.alt) openAlt(D.alt);
   else if (D.altuse || D.altoff) { const a = alts().find(x => x.id === (D.altuse || D.altoff)), d = days[a.i]; closeSheet(); if (D.altuse) upd({ s: a.s, title: a.title, bt: d.bt || d.title }, a.i); else upd({ s: d.base || {}, title: d.bt || d.title }, a.i); day = a.i; planAlt = false; go("plan"); toast(D.altuse ? `${dlab(d.date)} 일정을 바꿨어요` : "원래 일정으로 되돌렸어요"); }
   else if (D.pmode) { planAlt = D.pmode === "alt"; planNew = D.pmode === "new"; if (focusId === NEW) focusId = ""; go("plan"); }
@@ -680,6 +684,31 @@ document.addEventListener("submit", e => {
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape") { if ($(".big")) $(".big").remove(); else if (!$("#show").hidden) $("#show").hidden = true; else if (!$("#sheet").hidden) closeSheet(); } });
 
+/* ---------- 자료: 세 도시의 모든 내용을 한곳에서 ---------- */
+let dataQ = ""; const dataOpen = new Set(["fly", "book"]);
+function dataList() {
+  const q = dataQ.trim().toLowerCase(), P = Object.entries(RAW.places.p || {}).filter(([, p]) => p), hit = (...a) => !q || a.join(" ").toLowerCase().includes(q), T = RAW.places.trip || {};
+  const row = (at, a, m, right = "") => `<li><button class="go" ${at}><span class="tx"><b>${esc(a)}</b>${m ? `<span>${esc(m)}</span>` : ""}</span>${right}</button></li>`;
+  const box = (id, t, L) => L.length ? `<details data-box="${id}" ${q || dataOpen.has(id) ? "open" : ""}><summary>${esc(t)}<i>${L.length}</i></summary><ul class="dl">${L.join("")}</ul></details>` : "";
+  const jump = (c, k, id) => `data-jump="${c}|${k}|${esc(id)}"`, D = []; for (let i = 0; RAW["day" + i]; i++) D.push(RAW["day" + i]);
+  const at = Object.fromEntries(P), sum = d => Object.values(d.s || {}).filter(s => s && at[s.p]).sort((a, b) => a.o - b.o);
+  let h = q ? "" : box("fly", "비행기", (T.fly || []).map(f => `<li class="pl"><b>${esc(f.d)} ${esc(f.t)}</b><span>${esc(f.a)}, ${esc(f.m)}</span></li>`))
+    + box("stay", "숙소", P.filter(([, p]) => p.cat === "home").sort((a, b) => Object.keys(CITY).indexOf(cityOf(a[1])) - Object.keys(CITY).indexOf(cityOf(b[1]))).map(([, p]) => `<li class="pl"><b>${esc(p.ko)}</b><span>${esc(p.when)}</span><span>${esc(p.addr)}</span></li>`))
+    + box("book", "예약할 것", (T.book || []).map(b => `<li class="ck"><button class="chk" data-tick="${esc(b.id)}" aria-pressed="${!!C[b.id]}" aria-label="${esc(b.a)} 예약했어요">${ic("check")}</button><span class="tx"><b>${esc(b.a)}</b><span>${esc(b.m)}</span></span></li>`));
+  h += box("days", "전체 일정", D.map((d, i) => [d, i]).filter(([d]) => hit(d.title, ...sum(d).map(s => at[s.p].ko))).map(([d, i]) => row(`data-goday="${i}"`, `${d.date ? dlab(d.date) : ""} ${d.title || ""}`, sum(d).map(s => `${s.t} ${at[s.p].ko}`).join(" → "))));
+  h += box("alt", "예비 일정", Object.entries(RAW.places.alt || {}).filter(([, a]) => a && hit(a.title, a.why)).sort((a, b) => a[1].d - b[1].d).map(([id, a]) => row(jump(a.city, "a", id), a.title, `${dlab(D[a.d].date)} 대신. ${a.price}`)));
+  for (const c in CITY) for (const k in CATS) h += box(c + k, `${CITY[c].name} ${CATS[k]}`, P.filter(([, p]) => cityOf(p) === c && p.cat === k && !p.mv && hit(p.ko, p.zh, p.en, p.sub, p.what, p.order)).sort((a, b) => (a[1].sub || "").localeCompare(b[1].sub || "", "ko") || a[1].ko.localeCompare(b[1].ko, "ko")).map(([id, p]) => row(jump(c, "p", id), p.ko, [p.sub, p.hours, p.price].filter(Boolean).join(" · "), loved("p_" + id) ? `<i class="hh">${ic("all")}</i>` : "")));
+  const I = Object.entries(RAW.places.i || {}).filter(([, x]) => x && hit(x.ko, x.zh, x.why));
+  h += box("items", "살 것·먹을 것·할 것", I.sort((a, b) => cityOf(a[1]).localeCompare(cityOf(b[1])) || a[1].ko.localeCompare(b[1].ko, "ko")).map(([id, x]) => row(jump(cityOf(x), "i", id), x.ko, [CITY[cityOf(x)].name, VERB[x.cat]?.[0], x.price].filter(Boolean).join(" · "))));
+  h += box("links", "참고한 글", Object.values(RAW.places.l || {}).filter(l => l && okUrl(l.url) && hit(l.t, l.n)).sort((a, b) => (a.t || "").localeCompare(b.t || "", "ko")).map(l => `<li><a class="go" href="${esc(l.url)}" target="_blank" rel="noopener"><span class="tx"><b>${esc(l.t || SITE(l.url) + " 링크")}</b><span>${esc([CITY[l.city]?.name, SITE(l.url), l.date].filter(Boolean).join(" · "))}</span></span></a></li>`));
+  return h || `<p class="empty">찾는 내용이 없어요.</p>`;
+}
+function drawData() {
+  $("#v-data").innerHTML = `<h1 class="dh">자료</h1><p class="hint">세 도시의 일정, 예약, 가게, 글이 다 있어요.</p><div class="row from"><input id="dq" type="search" placeholder="가게, 살 것, 글 검색" aria-label="자료에서 검색" value="${esc(dataQ)}"></div><div id="dlist">${dataList()}</div><div class="row"><button class="b w" data-savejson>전체 자료 내려받기 (JSON)</button></div><p class="hint">숙소와 일정이 들어 있으니 다른 사람에게 보내지 마세요.</p>`;
+}
+document.addEventListener("toggle", e => { const b = e.target.dataset?.box; if (b && !dataQ) e.target.open ? dataOpen.add(b) : dataOpen.delete(b); }, true);
+document.addEventListener("input", e => { if (e.target.id === "dq") { dataQ = e.target.value; $("#dlist").innerHTML = dataList(); } });
+
 /* ---------- 시작 ---------- */
 const SKY = `<svg class="sky" viewBox="0 0 400 190" aria-hidden="true"><circle cx="312" cy="50" r="26" fill="#d9c28a"/><g fill="#b9c3c9"><path d="M0 190V120h34v-20h30v90zM300 190v-84h30v24h34v-34h36v94z"/><path d="M232 190V66q0-34 24-52 10 16 10 52v124z"/></g><g fill="#2c3e4a"><path d="M150 190l12-70h12l12 70z"/><circle cx="168" cy="112" r="17"/><circle cx="168" cy="62" r="11"/><path d="M165 16h6v90h-6z"/><path d="M196 190V88h28v102zM80 190v-56h46v56z"/></g><path d="M0 172q50-14 100 0t100 0 100 0 100 0v18H0z" fill="#7f929d" opacity=".9"/></svg>`;
 const KEYIN = `<input id="keyin" aria-label="받은 링크" autocomplete="off"><button class="b p" data-enter>들어가기</button>`;
@@ -691,7 +720,7 @@ function merge(d) {
   for (const [k, x] of Object.entries(I)) o["i." + k] = x;
   for (const k in X) if (X[k] && !I[k] && !X[k].mine) o["i." + k] = DEL;
   for (const k of d.gone || []) if (P[k] && !P[k].mine) o["p." + k] = DEL;
-  if (d.alt) o.alt = d.alt;
+  if (d.alt) o.alt = d.alt; if (d.trip) o.trip = d.trip;
   for (const k of d.hearts || []) if (w[k]?.pre === undefined) o[`w.${k}.pre`] = true;
   for (const k of d.unheart || []) if (w[k]?.pre) o[`w.${k}.pre`] = false;
   for (const [k, l] of Object.entries(L)) for (const [f, v] of Object.entries((l && (d.links || {})[l.url]) || {})) o[`l.${k}.${f}`] = v;
