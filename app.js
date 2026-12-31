@@ -639,14 +639,16 @@ const drafting = () => planNew && (view === "plan" || focusId === NEW);
 // 디즈니처럼 할 것이 많은 곳은 종류별로 묶는다. ♥는 묶음 안에서 앞으로 온다.
 const grouped = I => { const G = {}; [...I].sort((a, b) => loved("i_" + b.id) - loved("i_" + a.id) || (a.n ?? 99) - (b.n ?? 99)).forEach(x => (G[x.g || VERB[x.cat][0]] ??= []).push(x)); return Object.entries(G).sort((a, b) => Math.min(...a[1].map(x => x.n ?? 99)) - Math.min(...b[1].map(x => x.n ?? 99))).map(([g, L]) => `<h3 class="sec">${esc(g)} ${L.length}</h3><ul class="buy in">${L.map(x => tile(x, true)).join("")}</ul>`).join(""); };
 // 카드 내용. 고르기와 가게 창이 같은 것을 쓴다.
+let howOpen = "";
+document.addEventListener("toggle", e => { const k = e.target.dataset?.how; if (k) howOpen = e.target.open ? k : ""; }, true);
 function details(p, s) {
   const L = linksOf(p.id), d = (t, v) => v ? `<dt>${t}</dt><dd>${esc(v)}</dd>` : "", I = itemsAt(p.id);
   return `${p.why ? `<p class="why">${esc(p.why)}</p>` : ""}
   ${p.ride ? `<h3 class="sec">${p.ride.back ? "갈 때" : "한눈에 보기"}</h3>${rideRows(p.ride.go)}${p.ride.back ? `<p class="stay">${esc(p.ride.stay)}</p><h3 class="sec">올 때</h3>${rideRows(p.ride.back)}` : ""}` : ""}
-  ${p.course?.length ? `<h3 class="sec">${p.ride ? "자세한 방법" : `이 순서로 ${p.mv ? "가요" : "돌아요"}`}</h3><ol class="course">${p.course.map(x => x.split("|")).map(([t, a, m]) => `<li><time>${esc(t)}</time><span><b>${esc(a)}</b>${m ? `<small>${esc(m)}</small>` : ""}</span>${rmS ? rx("c", hash(a), p.id) : ""}</li>`).join("")}</ol>${$("#sheet") && p.id === openPlace.id ? `<div class="mini l"><button data-rmsheet>${rmS ? "순서 지우기 끝내기" : "순서에서 지우기"}</button></div>` : ""}` : ""}
+  ${p.course?.length ? `${p.ride ? `<details class="how" ${howOpen === p.id ? "open" : ""} data-how="${esc(p.id)}"><summary>처음이라 헷갈릴 때 보기</summary>` : `<h3 class="sec">이 순서로 ${p.mv ? "가요" : "돌아요"}</h3>`}<ol class="course">${p.course.map(x => x.split("|")).map(([t, a, m]) => `<li><time>${esc(t)}</time><span><b>${esc(a)}</b>${m ? `<small>${esc(m)}</small>` : ""}</span>${rmS ? rx("c", hash(a), p.id) : ""}</li>`).join("")}</ol>${$("#sheet") && p.id === openPlace.id ? `<div class="mini l"><button data-rmsheet>${rmS ? "순서 지우기 끝내기" : "순서에서 지우기"}</button></div>` : ""}${p.ride ? `${p.tip ? `<p class="htip">${esc(p.tip)}</p>` : ""}</details>` : ""}` : ""}
   ${I.some(x => x.g) ? grouped(I) : I.length ? [I.filter(x => FOOD(x.cat) || x.eat), I.filter(x => !FOOD(x.cat) && !x.eat)].map((L, i) => L.length ? `<h3 class="sec">여기서 ${i ? [...new Set(L.map(x => VERB[x.cat][0]))].join(" · ") : "먹을 것"} ${L.length}</h3>${i ? `<ul class="buy in">${L.map(x => tile(x, true)).join("")}</ul>` : `<ul class="menu">${L.map(x => dish(x, p.id)).join("")}</ul>`}` : "").join("") : ""}
   ${p.order && !I.length ? `<div class="order"><small>${FOOD(p.cat) ? "적어 둔 메뉴 · 아직 확인 전" : "이거 해요"}</small>${esc(p.order)}</div>` : ""}
-  ${p.tip ? `<p class="tip">${esc(p.tip)}</p>` : ""}
+  ${p.tip && !(p.ride && p.course?.length) ? `<p class="tip">${esc(p.tip)}</p>` : ""}
   <dl>${d("일정", s && s.t)}${d("가격", p.price)}${d("영업", p.hours)}${d("예약", p.book)}${d("주소", p.addr)}${me ? d("거리", "여기서 " + fmt(dist(me, p.w))) : HOME ? d("거리", "숙소에서 직선 " + fmt(dist(HOME.w, p.w))) : ""}</dl>
   ${L.length ? `<h3 class="sec">이 곳이 나온 글 ${L.length}</h3><div class="todo refs">${L.map(([i, l]) => refRow(i, l, p.id)).join("")}</div>` : ""}
   ${p.approx ? `<p class="warn">핀 위치는 대략이에요. ${CN() ? "고덕지도" : "구글지도"}가 이름으로 찾아줘요.</p>` : ""}
