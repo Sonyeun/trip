@@ -1045,8 +1045,8 @@ const KEYIN = `<input id="keyin" aria-label="받은 링크" autocomplete="off"><
 function merge(d) {
   const P = ORG.places.p || {}, X = ORG.places.i || {}, L = ORG.places.l || {}, w = ORG.places.w || {}, I = d.places.i || {}, o = {}, urls = new Set(Object.values(L).map(l => l?.url));
   const n = Object.keys(d.places.p).filter(k => !P[k] && d.places.p[k].cat !== "home").length, sig = o => Object.keys(o || {}).sort().map(k => [k, o[k].t, o[k].p, !!o[k].done, o[k].o].join()).join("|");
-  for (const [k, p] of Object.entries(d.places.p)) if (JSON.stringify(P[k]) !== JSON.stringify(p)) o["p." + k] = p;
-  for (const [k, x] of Object.entries(I)) o["i." + k] = x;
+  for (const [k, p] of Object.entries(d.places.p)) if (Store.loose("p." + k) || JSON.stringify(P[k]) !== JSON.stringify(p)) o["p." + k] = p;
+  for (const [k, x] of Object.entries(I)) if (Store.loose("i." + k) || JSON.stringify(X[k]) !== JSON.stringify(x)) o["i." + k] = x;
   for (const k in X) if (X[k] && !I[k] && !X[k].mine) o["i." + k] = DEL;
   for (const k of d.gone || []) if (P[k] && !P[k].mine) o["p." + k] = DEL;
   if (d.alt) o.alt = d.alt; if (d.trip) o.trip = d.trip;

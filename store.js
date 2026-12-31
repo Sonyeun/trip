@@ -9,6 +9,18 @@ const Store = (() => {
   const readKey = t => { const q = new URLSearchParams(String(t).split("#").pop().trim()), k = q.get("k") || ""; return /^[A-Za-z0-9]{20,64}$/.test(k) ? { k, n: (q.get("n") || "").slice(0, 10) } : {}; };
   const clone = o => JSON.parse(JSON.stringify(o));
   const seedDocs = d => { const o = { places: { p: d.places.p, i: d.places.i || {}, w: Object.fromEntries((d.hearts || []).map(k => [k, { pre: true }])), c: {}, l: Object.fromEntries(Object.entries(d.links || {}).filter(([, l]) => l.id).map(([u, l]) => [l.id, { url: u, ...l }])), v: {}, alt: d.alt || {}, trip: d.trip || {}, m: d.memo || {}, rev: d.rev || 0 } }; d.days.forEach((x, i) => o["day" + i] = { title: x.title || "", s: x.s, base: x.base, city: x.city || "sha", ...(x.date ? { date: x.date } : {}) }); return o; };
+  // Firestore는 한 문서에 색인을 4만 개까지만 받는다. 장소와 살 것은 하나를 글 한 줄(JSON)로 묶어 저장하고, 읽을 때 다시 푼다.
+  const PACK = ["p", "i"]; let loose = {};
+  const packed = v => v && typeof v === "object" ? JSON.stringify(v) : v;
+  const pack = o => { const r = {}; for (const [k, v] of Object.entries(o)) r[k] = v === DEL ? v : k === "alt" || /^[pi]\.[^.]+$/.test(k) ? packed(v) : PACK.includes(k) ? Object.fromEntries(Object.entries(v || {}).map(([a, b]) => [a, packed(b)])) : v; return r; };
+  const unpack = (id, d) => {
+    if (id !== "places") return d;
+    const r = { ...d }; loose = {};
+    const un = v => { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return undefined; } };
+    for (const m of PACK) { r[m] = {}; for (const [k, v] of Object.entries(d[m] || {})) { if (typeof v !== "string") loose[m + "." + k] = 1; const x = un(v); if (x) r[m][k] = x; } }
+    if (typeof d.alt === "string") r.alt = un(d.alt) || {};
+    return r;
+  };
   const validSeed = d => d && d.v === 2 && d.places && d.places.p && Array.isArray(d.days) && d.days.length > 0;
 
   function patchLocal(id, patch) {
@@ -41,7 +53,7 @@ const Store = (() => {
   async function syncPlan(key) {
     let plan; try { plan = await readPlan(key); } catch { return docs.places ? 0 : onState("offline"); }
     try {
-      const now = {}; (await col.get({ source: "server" })).forEach(d => now[d.id] = d.data());
+      const now = {}; (await col.get({ source: "server" })).forEach(d => now[d.id] = unpack(d.id, d.data()));
       if (!now.places || !now.day0) return await Cloud.seed(plan);
       if ((now.places.rev || 0) < plan.rev) { docs = now; onState("ready"); onData(docs); onPlan(plan); }
     } catch (e) { if (!docs.places) onState(e.code === "permission-denied" ? "denied" : "offline"); }
@@ -72,7 +84,7 @@ const Store = (() => {
       db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
       col = db.collection("trips").doc(key).collection("d");
       col.onSnapshot(q => {
-        docs = {}; q.forEach(d => docs[d.id] = d.data());
+        docs = {}; q.forEach(d => docs[d.id] = unpack(d.id, d.data()));
         if (docs.places && docs.day0) { onState("ready"); onData(docs); }
         else onState("loading");
       }, e => onState(e.code === "permission-denied" ? "denied" : "offline"));
@@ -80,16 +92,16 @@ const Store = (() => {
     },
     update(id, patch) {
       const F = firebase.firestore.FieldValue, o = {};
-      for (const [k, v] of Object.entries(patch)) o[k] = v === DEL ? F.delete() : clone(v);
+      for (const [k, v] of Object.entries(id === "places" ? pack(patch) : patch)) o[k] = v === DEL ? F.delete() : clone(v);
       col.doc(id).update(o).catch(e => onError(e.code === "permission-denied" ? "이 링크로는 바꿀 수 없어요" : "저장하지 못했어요. 다시 눌러 주세요"));
     },
     create(id, o) { col.doc(id).set(clone(o)).catch(() => {}); },
-    async seed(d) { const b = firebase.firestore().batch(), o = seedDocs(d); for (const k in o) b.set(col.doc(k), o[k]); await b.commit(); },
+    async seed(d) { const b = firebase.firestore().batch(), o = seedDocs(d); for (const k in o) b.set(col.doc(k), k === "places" ? pack(o[k]) : o[k]); await b.commit(); },
   };
   const impl = window.FIREBASE ? Cloud : Local;
   return {
     cloud: !!window.FIREBASE, validSeed, get who() { return me; }, shot, file,
     start(h) { onData = h.data; onState = h.state; onError = h.error; onPlan = h.plan; return impl.start(); },
-    update: (id, p) => impl.update(id, p), create: (id, o) => impl.create(id, o), seed: d => impl.seed(d), readKey,
+    update: (id, p) => impl.update(id, p), create: (id, o) => impl.create(id, o), seed: d => impl.seed(d), readKey, loose: k => !!loose[k],
   };
 })();
