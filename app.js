@@ -633,7 +633,7 @@ const grouped = I => { const G = {}; [...I].sort((a, b) => loved("i_" + b.id) - 
 function details(p, s) {
   const L = linksOf(p.id), d = (t, v) => v ? `<dt>${t}</dt><dd>${esc(v)}</dd>` : "", I = itemsAt(p.id);
   return `${p.why ? `<p class="why">${esc(p.why)}</p>` : ""}
-  ${p.course?.length ? `<h3 class="sec">이 순서로 돌아요</h3><ol class="course">${p.course.map(x => x.split("|")).map(([t, a, m]) => `<li><time>${esc(t)}</time><span><b>${esc(a)}</b>${m ? `<small>${esc(m)}</small>` : ""}</span>${rmS ? rx("c", hash(a), p.id) : ""}</li>`).join("")}</ol>${$("#sheet") && p.id === openPlace.id ? `<div class="mini l"><button data-rmsheet>${rmS ? "순서 지우기 끝내기" : "순서에서 지우기"}</button></div>` : ""}` : ""}
+  ${p.course?.length ? `<h3 class="sec">이 순서로 ${p.mv ? "가요" : "돌아요"}</h3><ol class="course">${p.course.map(x => x.split("|")).map(([t, a, m]) => `<li><time>${esc(t)}</time><span><b>${esc(a)}</b>${m ? `<small>${esc(m)}</small>` : ""}</span>${rmS ? rx("c", hash(a), p.id) : ""}</li>`).join("")}</ol>${$("#sheet") && p.id === openPlace.id ? `<div class="mini l"><button data-rmsheet>${rmS ? "순서 지우기 끝내기" : "순서에서 지우기"}</button></div>` : ""}` : ""}
   ${I.some(x => x.g) ? grouped(I) : I.length ? [I.filter(x => FOOD(x.cat) || x.eat), I.filter(x => !FOOD(x.cat) && !x.eat)].map((L, i) => L.length ? `<h3 class="sec">여기서 ${i ? [...new Set(L.map(x => VERB[x.cat][0]))].join(" · ") : "먹을 것"} ${L.length}</h3>${i ? `<ul class="buy in">${L.map(x => tile(x, true)).join("")}</ul>` : `<ul class="menu">${L.map(x => dish(x, p.id)).join("")}</ul>`}` : "").join("") : ""}
   ${p.order && !I.length ? `<div class="order"><small>${FOOD(p.cat) ? "적어 둔 메뉴 · 아직 확인 전" : "이거 해요"}</small>${esc(p.order)}</div>` : ""}
   ${p.tip ? `<p class="tip">${esc(p.tip)}</p>` : ""}
