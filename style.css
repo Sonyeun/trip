@@ -256,3 +256,5 @@ header{border-top:4px solid var(--ct)}.cth{margin:0;font-size:26px;line-height:1
 .ride span,.line .tx .ride span{display:block;color:var(--ink)}.ride b,.line .tx .ride b{display:block;font-size:15.5px;font-weight:700;line-height:24px}.ride small{display:block;color:var(--sub);font-size:14px;line-height:1.4;font-weight:400}
 .stay{margin:8px 0 4px;padding:11px 14px;border-radius:12px;background:#e4f1ea;color:#1d5c40;font-weight:700;line-height:1.5}
 .line .ride li::before{content:none}.ride li:not(:last-child)::after{border:0}.card:has(.ride) .chk{align-self:flex-start}
+.line u,.ride u{text-decoration:none;display:inline-block;background:#b03a33;color:#fff;font-size:13px;font-weight:700;line-height:1;padding:4px 7px;border-radius:7px;vertical-align:2px;margin-left:3px}.ride .must time{color:#b03a33}.ride time.any{color:var(--sub);font-size:13px;font-weight:400;white-space:nowrap}
+.tnote{margin:16px 2px 0;color:var(--sub);font-size:15px;line-height:1.45}
