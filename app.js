@@ -404,6 +404,10 @@ function openAlt(id) {
   keep("a" + id, () => openAlt(id));
 }
 const changed = () => { const g = L => L.map(s => [s.t, s.p, s.o, !!s.done].join()).join("|"), b = Object.values(days[day].base || {}).filter(s => s && byId[s.p]).sort((a, b) => a.o - b.o); return g(today()) !== g(b); };
+const partOf = t => { const h = parseInt(t, 10); return isNaN(h) ? "" : h < 12 ? "오전" : h < 18 ? "오후" : "저녁"; };
+// 다음 곳까지: 가까우면 걷는 시간(어림), 멀거나 강을 건너면 직선 거리만 보여준다.
+const overRiver = (a, b) => cityOf(a) === "sha" && Math.min(a.w[0], b.w[0]) > 31.233 && (a.w[1] - 121.4912) * (b.w[1] - 121.4912) < 0;
+const legText = (p, q, d) => p.to || q.fr || (overRiver(p, q) ? `강 건너 · 직선 ${fmt(d)}` : d <= 1200 ? `걸어서 ${walk(d)}분쯤` : `차나 대중교통으로 · 직선 ${fmt(d)}`);
 function drawPlan() {
   if (planAlt) return drawAlt();
   if (planNew) return drawNew();
@@ -412,7 +416,7 @@ function drawPlan() {
   $("#v-plan").innerHTML = `<div class="top"><h1>${esc(days[day].title)}</h1>${live ? `<div class="bar" role="img" aria-label="${t.length}곳 중 ${n}곳 다녀옴"><i style="width:${n / t.length * 100}%"></i></div><p>${t.length}곳 중 ${n}곳 다녀왔어요</p>` : `<p>${t.length}곳${t[0].t && t.at(-1).t ? ` · ${esc(t[0].t)}~${esc(t.at(-1).t)}` : ""}</p>`}</div>${planMore()}${dayWarn()}<ol class="line">` +
     t.map((s, i) => {
       const p = byId[s.p], q = t[i + 1] && byId[t[i + 1].p], d = q && dist(p.w, q.w);
-      return `<li class="${p.cat} ${s.done ? "done" : ""} ${i === c ? "cur" : ""}"><button class="time tb" data-when="${s.k}" aria-label="${esc(p.ko)} 시간 바꾸기">${esc(s.t || "시간")}</button><div class="dot">${s.done ? ic("check") : i + 1}</div><div class="card"><button class="go" data-open="${esc(p.id)}" data-k="${s.k}"><span class="tx">${i === c ? "<small>다음은 여기</small>" : ""}<b>${esc(p.ko)}</b><span>${esc(p.what)}</span>${s.m ? `<em>${esc(s.m)}</em>` : ""}${docsOf(p.id).length ? `<i class="tk">${ic("data")}예약 서류 있음</i>` : ""}${itemsAt(p.id).filter(x => loved("i_" + x.id)).map(x => `<i class="want ${got(x) ? "ok" : ""}">${ic(got(x) ? "check" : "all")}${esc(x.ko)}</i>`).join("")}${s.by ? `<i>${esc(s.by)} 추가</i>` : ""}</span></button>${rm ? `<button class="rx" data-rm="${s.k}" aria-label="${esc(p.ko)} 일정에서 빼기">${ic("x")}</button>` : `<button class="chk" data-done="${s.k}" aria-label="${esc(p.ko)} 다녀왔어요" aria-pressed="${!!s.done}">${ic("check")}</button>`}</div>${d > 30 ? `<div class="leg">직선 ${fmt(d)}</div>` : ""}</li>`;
+      const part = partOf(s.t); return `${part && part !== partOf(t[i - 1]?.t) ? `<li class="part">${part}</li>` : ""}<li class="${p.cat} ${s.done ? "done" : ""} ${i === c ? "cur" : ""}"><button class="time tb" data-when="${s.k}" aria-label="${esc(p.ko)} 시간 바꾸기">${esc(s.t || "시간")}</button><div class="dot">${s.done ? ic("check") : i + 1}</div><div class="card"><button class="go" data-open="${esc(p.id)}" data-k="${s.k}"><span class="tx">${i === c ? "<small>다음은 여기</small>" : ""}<b>${esc(p.ko)}</b>${s.m ? `<em>${esc(s.m)}</em>` : ""}<span>${esc(p.what)}</span>${docsOf(p.id).length ? `<i class="tk">${ic("data")}예약 서류 있음</i>` : ""}${itemsAt(p.id).filter(x => loved("i_" + x.id)).map(x => `<i class="want ${got(x) ? "ok" : ""}">${ic(got(x) ? "check" : "all")}${esc(x.ko)}</i>`).join("")}${s.by ? `<i>${esc(s.by)} 추가</i>` : ""}</span></button>${rm ? `<button class="rx" data-rm="${s.k}" aria-label="${esc(p.ko)} 일정에서 빼기">${ic("x")}</button>` : `<button class="chk" data-done="${s.k}" aria-label="${esc(p.ko)} 다녀왔어요" aria-pressed="${!!s.done}">${ic("check")}</button>`}</div>${d > 30 ? `<div class="leg">${esc(legText(p, q, d))}</div>` : ""}</li>`;
     }).join("") + `</ol><div class="row">${rm ? `<button class="b" data-rmday>이날 전부 빼기</button>` : `<button class="b" data-add>${ic("plus")}장소 추가</button>`}${changed() ? `<button class="b" data-reset>처음 일정으로</button>` : ""}</div>`;
 }
 // 영업시간 글을 읽어 지금 여는지 알아낸다. 조금이라도 모르는 말이 섞여 있으면 null(보여주지 않음).
