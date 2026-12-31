@@ -10,14 +10,14 @@ const Store = (() => {
   const clone = o => JSON.parse(JSON.stringify(o));
   const seedDocs = d => { const o = { places: { p: d.places.p, i: d.places.i || {}, w: Object.fromEntries((d.hearts || []).map(k => [k, { pre: true }])), c: {}, l: Object.fromEntries(Object.entries(d.links || {}).filter(([, l]) => l.id).map(([u, l]) => [l.id, { url: u, ...l }])), v: {}, alt: d.alt || {}, trip: d.trip || {}, m: d.memo || {}, rev: d.rev || 0 } }; d.days.forEach((x, i) => o["day" + i] = { title: x.title || "", s: x.s, base: x.base, city: x.city || "sha", ...(x.date ? { date: x.date } : {}) }); return o; };
   // Firestore는 한 문서에 색인을 4만 개까지만 받는다. 장소와 살 것은 하나를 글 한 줄(JSON)로 묶어 저장하고, 읽을 때 다시 푼다.
-  const PACK = ["p", "i"]; let loose = {};
+  const PACK = ["p", "i"]; let loose = {}; const memo = {};
   const packed = v => v && typeof v === "object" ? JSON.stringify(v) : v;
   const pack = o => { const r = {}; for (const [k, v] of Object.entries(o)) r[k] = v === DEL ? v : k === "alt" || /^[pi]\.[^.]+$/.test(k) ? packed(v) : PACK.includes(k) ? Object.fromEntries(Object.entries(v || {}).map(([a, b]) => [a, packed(b)])) : v; return r; };
   const unpack = (id, d) => {
     if (id !== "places") return d;
     const r = { ...d }; loose = {};
     const un = v => { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return undefined; } };
-    for (const m of PACK) { r[m] = {}; for (const [k, v] of Object.entries(d[m] || {})) { if (typeof v !== "string") loose[m + "." + k] = 1; const x = un(v); if (x) r[m][k] = x; } }
+    for (const m of PACK) { r[m] = {}; for (const [k, v] of Object.entries(d[m] || {})) { if (typeof v !== "string") loose[m + "." + k] = 1; const c = memo[m + k], x = typeof v === "string" && c && c[0] === v ? c[1] : un(v); memo[m + k] = [v, x]; if (x) r[m][k] = x; } }
     if (typeof d.alt === "string") r.alt = un(d.alt) || {};
     return r;
   };
@@ -51,6 +51,8 @@ const Store = (() => {
   const shot = id => shots[id] ||= file(id, "image/webp").then(b => { delete files[id]; return URL.createObjectURL(b); }).catch(e => { delete shots[id]; throw e; });
   // 서버에 있는 최신 내용과 견준 뒤에만 고친다. 오래된 저장본으로 상대방이 바꾼 것을 덮지 않기 위해서다.
   async function syncPlan(key) {
+    // 새 판이 없으면 큰 파일을 받지 않고 끝낸다.
+    try { const v = +(await (await fetch("plan.rev", { cache: "no-store" })).text()); for (let i = 0; i < 40 && !docs.places; i++) await new Promise(r => setTimeout(r, 100)); if (v && docs.day0 && docs.places?.rev >= v) return; } catch {}
     let plan; try { plan = await readPlan(key); } catch { return docs.places ? 0 : onState("offline"); }
     try {
       const now = {}; (await col.get({ source: "server" })).forEach(d => now[d.id] = unpack(d.id, d.data()));
@@ -83,17 +85,20 @@ const Store = (() => {
       const db = firebase.firestore();
       db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
       col = db.collection("trips").doc(key).collection("d");
-      col.onSnapshot(q => {
+      let last = null, wait = 0;
+      const take = () => { const q = last; wait = 0;
         docs = {}; q.forEach(d => docs[d.id] = unpack(d.id, d.data()));
         if (docs.places && docs.day0) { onState("ready"); onData(docs); }
         else onState("loading");
-      }, e => onState(e.code === "permission-denied" ? "denied" : "offline"));
+      };
+      // 여러 문서가 잇달아 바뀌면 마지막 한 번만 그린다.
+      col.onSnapshot(q => { const first = !last; last = q; if (first) take(); else if (!wait) wait = setTimeout(take, 40); }, e => onState(e.code === "permission-denied" ? "denied" : "offline"));
       syncPlan(key);
     },
+    fields(id, patch) { const F = firebase.firestore.FieldValue, o = {}; for (const [k, v] of Object.entries(id === "places" ? pack(patch) : patch)) o[k] = v === DEL ? F.delete() : clone(v); return o; },
+    bulk(all) { const b = firebase.firestore().batch(); for (const id in all) b.update(col.doc(id), this.fields(id, all[id])); b.commit().catch(() => onError("새 내용을 받지 못했어요. 다시 열어 주세요")); },
     update(id, patch) {
-      const F = firebase.firestore.FieldValue, o = {};
-      for (const [k, v] of Object.entries(id === "places" ? pack(patch) : patch)) o[k] = v === DEL ? F.delete() : clone(v);
-      col.doc(id).update(o).catch(e => onError(e.code === "permission-denied" ? "이 링크로는 바꿀 수 없어요" : "저장하지 못했어요. 다시 눌러 주세요"));
+      col.doc(id).update(this.fields(id, patch)).catch(e => onError(e.code === "permission-denied" ? "이 링크로는 바꿀 수 없어요" : "저장하지 못했어요. 다시 눌러 주세요"));
     },
     create(id, o) { col.doc(id).set(clone(o)).catch(() => {}); },
     async seed(d) { const b = firebase.firestore().batch(), o = seedDocs(d); for (const k in o) b.set(col.doc(k), k === "places" ? pack(o[k]) : o[k]); await b.commit(); },
@@ -102,6 +107,6 @@ const Store = (() => {
   return {
     cloud: !!window.FIREBASE, validSeed, get who() { return me; }, shot, file,
     start(h) { onData = h.data; onState = h.state; onError = h.error; onPlan = h.plan; return impl.start(); },
-    update: (id, p) => impl.update(id, p), create: (id, o) => impl.create(id, o), seed: d => impl.seed(d), readKey, loose: k => !!loose[k],
+    update: (id, p) => impl.update(id, p), bulk: a => impl.bulk ? impl.bulk(a) : Object.entries(a).forEach(([id, p]) => impl.update(id, p)), create: (id, o) => impl.create(id, o), seed: d => impl.seed(d), readKey, loose: k => !!loose[k],
   };
 })();

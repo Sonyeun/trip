@@ -128,7 +128,10 @@ const patchP = o => Store.update("places", o), who = () => Store.who || "나";
 const lovers = k => Object.keys(W[k] || {}).filter(n => W[k][n]), loved = k => lovers(k).length > 0;
 const loveText = k => { const n = lovers(k).filter(x => x !== "pre"); return n.length > 1 ? "둘 다 가고 싶어요" : n.length ? n[0] + " 가고 싶어요" : "가고 싶어요"; };
 function toggleLove(k) { const n = who(), mine = W[k]?.[n], pre = W[k]?.pre; patchP(mine || (pre && lovers(k).length === 1) ? { [`w.${k}.${n}`]: false, [`w.${k}.pre`]: false } : { [`w.${k}.${n}`]: true }); }
-const itemsAt = pid => Object.values(items).filter(x => x.ps.includes(pid)).sort((a, b) => loved("i_" + b.id) - loved("i_" + a.id) || a.ko.localeCompare(b.ko, "ko"));
+// 가게마다 전체를 다시 뒤지지 않게, 자료가 바뀔 때 한 번만 묶어 둔다.
+let idxI = null, idxL = null;
+const push = (m, k, v) => (m.get(k) || m.set(k, []).get(k)).push(v);
+const itemsAt = pid => { if (idxI?.of !== items) { idxI = new Map(); idxI.of = items; for (const x of Object.values(items)) for (const q of new Set(x.ps)) push(idxI, q, x); } return [...(idxI.get(pid) || [])].sort((a, b) => loved("i_" + b.id) - loved("i_" + a.id) || a.ko.localeCompare(b.ko, "ko")); };
 const VERB = { meal: ["먹을 것", "먹었어요", "먹을 수 있는 곳"], cafe: ["먹을 것", "먹었어요", "먹을 수 있는 곳"], shop: ["살 것", "샀어요", "살 수 있는 곳"], see: ["볼 것", "봤어요", "볼 수 있는 곳"] };
 const planOf = pid => { for (let i = 0; i < days.length; i++) { const s = days[i].s.find(x => x.p === pid); if (s) return { d: i, t: s.t }; } };
 // 지우기 모드에서는 ♥와 체크 자리에 ✕가 나온다. rm은 목록, rmS는 열려 있는 창.
@@ -251,7 +254,7 @@ function drawMap() {
 const linkPlaces = l => { const a = (l.ps || []).filter(p => byId[p]); return [...new Set(a.length ? a : (l.is || []).flatMap(x => items[x]?.ps || []))].map(p => byId[p]); };
 const NEW = "~new";
 // 지도에서 골라 보기: 링크 id, "p:가게", "i:할 것", "q:검색어", 새 일정(~new)
-const linksOf = pid => Object.entries(links).filter(([, l]) => l && okUrl(l.url) && linkPlaces(l).some(p => p.id === pid));
+const linksOf = pid => { if (idxL?.of !== links) { idxL = new Map(); idxL.of = links; for (const e of Object.entries(links)) if (e[1] && okUrl(e[1].url)) for (const p of linkPlaces(e[1])) push(idxL, p.id, e); } return idxL.get(pid) || []; };
 // 검색: 한글, 영어 원래 이름, 중국어 모두 찾는다. 대소문자, 띄어쓰기, 기호, é 같은 표시는 무시하고, 여러 낱말이면 다 들어 있는 것만 나온다.
 const sq = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}\n]/gu, "");
 const words = q => String(q).split(/\s+/).map(sq).filter(Boolean), found = (q, ...t) => { const h = sq(t.filter(Boolean).join("\n")); return words(q).every(w => h.includes(w) || (w === "mt" && h.includes("mount"))); };
@@ -571,10 +574,13 @@ function drawSee() {
   return Object.entries(G).sort(([a], [b]) => (a !== "다른 곳") - (b !== "다른 곳")).map(([k, L], _, A) => `<section class="fs2">${A.length > 1 ? `<h3>${esc(k)} <small>${L.length}</small></h3>` : ""}<ul class="menu">${L.map(x => { const im = itemIm(x), w = x.g ? x.why : x.ps[0] && byId[x.ps[0]].ko; return `<li class="dish see"><button class="go" data-item="${esc(x.id)}">${im ? `<span class="th">${pic(imgUrl(im, 250))}</span>` : ""}<span class="tx"><b>${esc(x.ko)}</b>${w ? `<span class="c2">${esc(w)}</span>` : ""}</span></button>${heart("i_" + x.id)}</li>`; }).join("")}</ul></section>`).join("") || NONE();
 }
 const allList = () => showItems() ? FOOD(allCat) ? drawFood() : allCat === "shop" ? drawBuy() : drawSee() : `<ul class="cards minis">${allItems()}</ul>`;
+// 내용이 그대로면 화면을 다시 만들지 않는다.
+const put = (e, h) => { if (e.last !== h || !e.firstChild) { e.innerHTML = h; e.last = h; } };
+function setList() { $("#v-all").last = ""; $("#alist").innerHTML = allList(); }
 function drawAll() {
-  if (mode === "pick") { $("#v-all").innerHTML = bk(`data-mode="list"`, "목록") + drawPick(); return; }
+  if (mode === "pick") { $("#v-all").last = ""; $("#v-all").innerHTML = bk(`data-mode="list"`, "목록") + drawPick(); return; }
   const n = allCat ? catItems(allCat).length : 0, left = pickPool("").filter(p => !myPick(p.id)).length;
-  $("#v-all").innerHTML = `<div class="find"><input id="q" type="search" placeholder="한글이나 영어로 검색" aria-label="검색" value="${esc(allQ)}"><button class="b" data-add>${ic("plus")}추가</button>${rmBtn()}</div>${rmBar()}<div class="chips"><button class="lv" data-only aria-pressed="${onlyLove}" aria-label="♥만 보기">${ic("all")}</button>${chips(allCat, "all")}</div>${n ? `<div class="seg" role="group" aria-label="무엇을 볼까요">${[["p", allCat === "see" ? "장소" : "가게", all().filter(p => p.cat === allCat).length], ["i", VERB[allCat][0], n]].map(([k, t, c]) => `<button data-part="${k}" aria-pressed="${part === k}">${t} <small>${c}</small></button>`).join("")}</div>` : ""}${showItems() && allCat !== "see" ? `<div class="by" role="group" aria-label="묶는 방법">${[["d", allCat === "shop" ? "물건별" : "음식별"], ["p", "가게별"]].map(([k, t]) => `<button data-by="${k}" aria-pressed="${by === k}">${t}</button>`).join("")}</div>` : ""}${allCat && !showItems() ? subChips() : ""}${!allCat && left ? `<button class="pkgo" data-mode="pick"><b>한 장씩 넘기며 고르기</b><span>남은 곳 ${left}</span></button>` : ""}<div id="alist">${allList()}</div>${Store.cloud ? "" : `<p class="hint">미리보기라서 이 기기에만 저장돼요.</p>`}`;
+  put($("#v-all"), `<div class="find"><input id="q" type="search" placeholder="한글이나 영어로 검색" aria-label="검색" value="${esc(allQ)}"><button class="b" data-add>${ic("plus")}추가</button>${rmBtn()}</div>${rmBar()}<div class="chips"><button class="lv" data-only aria-pressed="${onlyLove}" aria-label="♥만 보기">${ic("all")}</button>${chips(allCat, "all")}</div>${n ? `<div class="seg" role="group" aria-label="무엇을 볼까요">${[["p", allCat === "see" ? "장소" : "가게", all().filter(p => p.cat === allCat).length], ["i", VERB[allCat][0], n]].map(([k, t, c]) => `<button data-part="${k}" aria-pressed="${part === k}">${t} <small>${c}</small></button>`).join("")}</div>` : ""}${showItems() && allCat !== "see" ? `<div class="by" role="group" aria-label="묶는 방법">${[["d", allCat === "shop" ? "물건별" : "음식별"], ["p", "가게별"]].map(([k, t]) => `<button data-by="${k}" aria-pressed="${by === k}">${t}</button>`).join("")}</div>` : ""}${allCat && !showItems() ? subChips() : ""}${!allCat && left ? `<button class="pkgo" data-mode="pick"><b>한 장씩 넘기며 고르기</b><span>남은 곳 ${left}</span></button>` : ""}<div id="alist">${allList()}</div>${Store.cloud ? "" : `<p class="hint">미리보기라서 이 기기에만 저장돼요.</p>`}`);
 }
 const TABS = [["map", "지도"], ["plan", "일정"], ["all", "가고 싶은 곳"], ["data", "예약·메모"]];
 function draw() {
@@ -588,7 +594,7 @@ function draw() {
   const v = $("#v-" + view), y = v.scrollTop, typing = document.activeElement?.id === "q", lurl = $("#lurl")?.value;
   const ae = document.activeElement?.id;
   if (view === "plan" && planNew && (ae === "nq" || ae === "nname")) { $("#nlist").innerHTML = newList(); $("#npick").innerHTML = newPicks(); }
-  else if (view === "plan") drawPlan(); if (view === "near") drawNear(); if (view === "data") { const mt = $("#mtext")?.value; if (ae === "dq") $("#dlist").innerHTML = dataList(); else if (ae === "mtext") $("#mlist").innerHTML = memoList(); else if (ae === "tdin") $("#tdlist").innerHTML = todoList(); else { drawData(); if (mt && $("#mtext")) $("#mtext").value = mt; } } if (view === "all") typing ? $("#alist").innerHTML = allList() : drawAll();
+  else if (view === "plan") drawPlan(); if (view === "near") drawNear(); if (view === "data") { const mt = $("#mtext")?.value; if (ae === "dq") $("#dlist").innerHTML = dataList(); else if (ae === "mtext") $("#mlist").innerHTML = memoList(); else if (ae === "tdin") $("#tdlist").innerHTML = todoList(); else { drawData(); if (mt && $("#mtext")) $("#mtext").value = mt; } } if (view === "all") typing ? setList() : drawAll();
   if (lurl && $("#lurl")) $("#lurl").value = lurl;
   v.scrollTop = y;
   v.querySelectorAll(".chips").forEach(c => { const e = c.querySelector("[aria-pressed=true]:not(.lv)"); if (e) c.scrollLeft = e.offsetLeft - c.offsetLeft - (c.clientWidth - e.offsetWidth) / 2; });
@@ -927,7 +933,7 @@ document.addEventListener("change", e => {
   if (e.target.id === "from") { nearFrom = e.target.value; e.target.blur(); draw(); }
 });
 document.addEventListener("input", e => {
-  if (e.target.id === "q") { allQ = e.target.value; $("#alist").innerHTML = allList(); }
+  if (e.target.id === "q") { allQ = e.target.value; setList(); }
   if (e.target.id === "mq") { drawFind(); settle(); }
   if (e.target.id === "nq") { pickQ = e.target.value; $("#npick").innerHTML = newPicks(); }
   if (e.target.id === "a1" && draft) draft.auto = false;
@@ -1042,7 +1048,9 @@ document.addEventListener("input", e => { if (e.target.id === "dq") { dataQ = e.
 const SKY = `<svg class="sky" viewBox="0 0 400 190" aria-hidden="true"><circle cx="312" cy="50" r="26" fill="#d9c28a"/><g fill="#b9c3c9"><path d="M0 190V120h34v-20h30v90zM300 190v-84h30v24h34v-34h36v94z"/><path d="M232 190V66q0-34 24-52 10 16 10 52v124z"/></g><g fill="#2c3e4a"><path d="M150 190l12-70h12l12 70z"/><circle cx="168" cy="112" r="17"/><circle cx="168" cy="62" r="11"/><path d="M165 16h6v90h-6z"/><path d="M196 190V88h28v102zM80 190v-56h46v56z"/></g><path d="M0 172q50-14 100 0t100 0 100 0 100 0v18H0z" fill="#7f929d" opacity=".9"/></svg>`;
 const KEYIN = `<input id="keyin" aria-label="받은 링크" autocomplete="off"><button class="b p" data-enter>들어가기</button>`;
 // 새 파일의 장소를 더한다. 직접 추가한 장소와 이미 손댄 날의 일정은 그대로 둔다.
+const canon = v => JSON.stringify(v, (_, x) => x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : 1)) : x);
 function merge(d) {
+  const all = {};
   const P = ORG.places.p || {}, X = ORG.places.i || {}, L = ORG.places.l || {}, w = ORG.places.w || {}, I = d.places.i || {}, o = {}, urls = new Set(Object.values(L).map(l => l?.url));
   const n = Object.keys(d.places.p).filter(k => !P[k] && d.places.p[k].cat !== "home").length, sig = o => Object.keys(o || {}).sort().map(k => [k, o[k].t, o[k].p, !!o[k].done, o[k].o].join()).join("|");
   for (const [k, p] of Object.entries(d.places.p)) if (Store.loose("p." + k) || JSON.stringify(P[k]) !== JSON.stringify(p)) o["p." + k] = p;
@@ -1058,9 +1066,10 @@ function merge(d) {
   for (const [u, l] of Object.entries(d.links || {})) if (l.id && !urls.has(u)) o["l." + l.id] = { url: u, ...l };
   d.days.forEach((x, i) => {
     const now = ORG["day" + i]; if (!now) return Store.create("day" + i, { title: x.title || "", s: x.s || {}, base: x.base || {}, city: x.city || "sha", ...(x.date ? { date: x.date } : {}) });
-    Store.update("day" + i, { ...(sig(now.s) === sig(now.base) ? { base: x.base, s: x.s, title: x.title || "" } : { base: x.base }), ...(x.date ? { date: x.date } : {}), city: x.city || "sha" });
+    const c = { ...(sig(now.s) === sig(now.base) ? { base: x.base, s: x.s, title: x.title || "" } : { base: x.base }), ...(x.date ? { date: x.date } : {}), city: x.city || "sha" }, ch = Object.fromEntries(Object.entries(c).filter(([k, v]) => canon(v) !== canon(now[k])));
+    if (Object.keys(ch).length) all["day" + i] = ch;
   });
-  Store.update("places", { ...o, rev: d.rev });
+  all.places = { ...o, rev: d.rev }; Store.bulk(all);
   toast(n ? `새 장소 ${n}곳이 들어왔어요` : "새로 정리한 내용이 들어왔어요");
 }
 const GATE = {
